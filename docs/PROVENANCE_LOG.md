@@ -19,7 +19,7 @@ Asset-Origin: <original | licensed:<SPDX> | AI-generated (user-directed) | gener
 | Scope | Path(s) | Attribution | Verification Status |
 |---|---|---|---|
 | Simulation kernel, ECS, detmath, AI, acoustics, physics, mission runtime, save/load | `src/**`, `tools/**`, `tests/**`, `viewer/**` | Baseline archive authored prior to Gate 0 (per README/THIRD_PARTY: project-original clean-room code; no GPL code copied). | `Human-Reviewed-By: PENDING` for commercial release sign-off. |
-| Vendored test framework | `third_party/catch2/` | Third-party: Catch2 3.5.4 | Permissive (`BSL-1.0`), verified. |
+| Vendored test framework | `third_party/catch2/` | Third-party: Catch2 3.7.1 (amalgamated; fetched 2026-12-25) | Permissive (`BSL-1.0`), verified (`third_party/catch2/LICENSE.txt`, sha256 `c9bff757...`). |
 | Gate 0 IP firewall scanner | `tools/ci/check_ip_clean.py` | AI-assisted (`Authored-By: Gemini (AI)`) | Executed locally; `Human-Reviewed-By: PENDING`. |
 | Gate 0 save-state / padding / IP-rename fixes | `src/mission/mission_runtime.hpp`, `src/sim/save_state.hpp`, `src/audio/acoustics.hpp`, `src/physics/cqc.hpp`, `src/sim/simulation.hpp`, `tests/test_ws4_combat.cpp`, `content/data/gameplay.cfg`, `viewer/studio/index.html`, `viewer/grided_studio.html`, `README.md`, `STATUS.md` | AI-assisted (`Authored-By: Gemini (AI)`) | Approved by user ("Fix everything now"); `Human-Reviewed-By: PENDING`. |
 | Gate 0 research & governance docs | `docs/research/PHD_SYNTHESIS.md`, `docs/PROVENANCE_LOG.md`, `.agent/*` | AI-assisted (`Authored-By: Gemini (AI)`) | `Human-Reviewed-By: PENDING`. |
@@ -37,15 +37,15 @@ Asset-Origin: <original | licensed:<SPDX> | AI-generated (user-directed) | gener
 
 | File | SHA-256 (first 16 hex) | Source | License | Commercial Safe | Status |
 |---|---|---|---|---|---|
-| `content/art/characters/kira.glb` | `c0133ba9850ae1b1` | Original placeholder artwork created for this project (no external source) - Kira Rayne Hunter body (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
-| `content/art/characters/grid_police.glb` | `808745e407fa3864` | Original placeholder artwork created for this project (no external source) - East Island Grid police patrol (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
-| `content/art/characters/grid_atu.glb` | `08f32d3a2c83ebd6` | Original placeholder artwork created for this project (no external source) - GRID ATU / Venom Elite (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
-| `content/art/props/lantern.glb` | `8ff2001908114327` | Original placeholder artwork created for this project (no external source) - Rainline street lamp (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
-| `content/art/env/rainline_night_1k.hdr` | `1b98ac5371c3c2b` | Original placeholder artwork created for this project (no external source) - Rainline night-alley environment (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
+| `content/art/characters/kira.glb` | `2124e38b32a9d546` | Original placeholder artwork created for this project (no external source) - Kira Rayne Hunter body (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
+| `content/art/characters/grid_police.glb` | `8a8539a01c5d6b2d` | Original placeholder artwork created for this project (no external source) - East Island Grid police patrol (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
+| `content/art/characters/grid_atu.glb` | `fade02a7e0c57d28` | Original placeholder artwork created for this project (no external source) - GRID ATU / Venom Elite (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
+| `content/art/props/lantern.glb` | `07a336559b618d81` | Original placeholder artwork created for this project (no external source) - Rainline street lamp (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
+| `content/art/env/rainline_night_1k.hdr` | `17abab1b8b88e088` | Original placeholder artwork created for this project (no external source) - Rainline night-alley environment (CC0-1.0) | `CC0-1.0` | Yes | Pinned & verified (`docs/licenses/placeholder-art-CC0.txt`) |
 
 ## 5. Third-Party Runtime / Toolchain License Texts (`docs/licenses/`)
 
-> Note (2026-12-25): as of this re-pin, the three art-license files previously listed here (`rocketbox-LICENSE.md`, `khronos-lantern-metadata.json`, `pmndrs-drei-assets-README.md`) are removed together with the third-party art; `placeholder-art-CC0.txt` (added below) covers the art. The nine wasm toolchain license texts are not vendored in this checkout (pre-existing gap, all missing since before this session); the studio's verbatim-notices gate still requires them and would fail without them.
+> Note (2026-12-25): as of this re-pin, the three art-license files previously listed here (`rocketbox-LICENSE.md`, `khronos-lantern-metadata.json`, `pmndrs-drei-assets-README.md`) are removed together with the third-party art; `placeholder-art-CC0.txt` (added below) covers the art. The eight wasm toolchain license texts ARE vendored in this checkout (recovered and sha256-verified against the manifest's pins on 2026-12-25; `rocketbox-LICENSE.md` is not required or embedded - the art it covered is no longer in the repo). The verbatim-notices gate checks the eight wasm texts plus the CC0 art credits.
 
 | File | Component | License | Commercial Safe | Notes |
 |---|---|---|---|---|
