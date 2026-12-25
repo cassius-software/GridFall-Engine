@@ -113,6 +113,9 @@ build.bat session    :: build, then run the text session menu (option 8 opens th
 build.bat diag       :: build, then print cwd / exe dir / content root / missing files
 build.bat tests      :: + tests\gridfall_tests.exe  (68 cases, 18,127 assertions)
 build.bat dist       :: stage dist\ with the exe + content\ + play.bat + play_diag.bat
+                          + the packed 3D game (viewer\grided_studio.html) when python3 + art + wasm are present;
+                          the staged dist must pass its own boot self-test or the build fails (no silent
+                          broken dists)
 
 # Every other platform (Windows x86/ARM64, 11 Linux archs, macOS, iOS, 4 Android
 # ABIs, WebAssembly) is driven by a Python target matrix - see docs/PORTABILITY.md:

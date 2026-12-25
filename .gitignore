@@ -11,3 +11,6 @@ gridfall_launch.log
 .cache/
 __pycache__/
 .agent/
+
+# Cross-build output (build_cross.py stages exe + content here; dist\gridfall_runtime.exe + dist\content\ from build.bat)
+dist/

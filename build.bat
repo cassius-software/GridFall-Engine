@@ -332,10 +332,38 @@ goto :done
 :make_dist
 echo.
 echo [build] staging dist\ (exe + content, runnable on a machine without a compiler)
+rem A dist without the mission bytecode cannot boot - fail the build, do not ship it.
+if not exist "content\missions\bin\m1_rainline_infiltration.gmb" (
+    echo [build] ERROR: mission bytecode content\missions\bin\m1_rainline_infiltration.gmb is missing.
+    echo         [build] dist would ship a demo that boots to zero agents - regenerate it with:
+    echo           python3 tools\gridc\gridc.py mission --yaml content\missions\m1_rainline_infiltration.yaml --out content\missions\bin\m1_rainline_infiltration.gmb
+    echo.
+    endlocal
+    exit /b 1
+)
 if exist "dist" rmdir /s /q "dist"
 mkdir "dist"
 copy /y "%OUT%" "dist\gridfall_runtime.exe" >nul
 xcopy /e /i /y "content" "dist\content" >nul
+rem Pack the 3D game into the dist so it is playable without a compiler.
+rem Same inputs as build.bat play: python3 + a demo trace + art + wasm.
+rem Anything missing is reported, never faked - the console demo still ships.
+set "STUDIO_DONE=0"
+if not defined PY goto :studio_skip
+if not exist "viewer\studio\index.html" goto :studio_skip
+if not exist "viewer\sim\gridfall_sim.wasm" goto :studio_skip
+if not exist "viewer\sim\gridfall_sim.json" goto :studio_skip
+if not exist "content\art\art.lock.json" goto :studio_skip
+if not exist "build\trace_rainline.json" ( "%OUT%" --demo >nul & echo [build] generated build\trace_rainline.json for the game )
+if not exist "dist\viewer" mkdir "dist\viewer"
+%PY% scripts\pack_viewer.py --template viewer/studio/index.html --brain content\data\ai_concepts.weights --out dist\viewer\grided_studio.html
+if not errorlevel 1 set "STUDIO_DONE=1"
+:studio_skip
+if "!STUDIO_DONE!"=="1" (
+    echo [build] packed 3D game: dist\viewer\grided_studio.html
+) else (
+    echo [build] NOTE: 3D game not packed into dist - the console demo is still ready
+)
 > "dist\play.bat" echo @echo off
 >> "dist\play.bat" echo cd /d "%%~dp0"
 >> "dist\play.bat" echo if not exist "content\data\gameplay.cfg" goto :noconent
@@ -353,7 +381,21 @@ xcopy /e /i /y "content" "dist\content" >nul
 >> "dist\play_diag.bat" echo cd /d "%%~dp0"
 >> "dist\play_diag.bat" echo gridfall_runtime.exe --diag --pause
 >> "dist\play_diag.bat" echo pause
+rem prove the staged dist boots from its own folder before we hand it over
+echo [build] checking the staged dist boots...
+pushd dist
+gridfall_runtime.exe --selftest
+set "DIST_SELFTEST=!errorlevel!"
+popd
+if not "!DIST_SELFTEST!"=="0" (
+    echo [build] ERROR: the staged dist failed its own boot self-test (exit !DIST_SELFTEST!) - it is not ship-ready.
+    echo         [build] fix the content above and re-run: build.bat dist
+    echo.
+    endlocal
+    exit /b 1
+)
 echo [build] dist\gridfall_runtime.exe + dist\content\ ; double-click dist\play.bat to run the demo
+if "!STUDIO_DONE!"=="1" echo         3D game: dist\viewer\grided_studio.html
 goto :done
 
 :done
@@ -381,7 +423,9 @@ echo.
 echo   build.bat [tests] [dist] [play] [diag] [debug^|release] [clean] [noselftest]
 echo.
 echo   tests        also build build\gridfall_tests.exe (68 cases, 18,127 assertions)
-echo   dist         stage dist\ with the exe + content\ + play.bat + play_diag.bat
+echo   dist         stage dist\ with the exe + content\ + play.bat + play_diag.bat + the packed 3D game
+echo                (viewer\grided_studio.html) when python3 + art + wasm are present; the staged
+echo                dist must pass its own boot self-test or the build fails
 echo   play         build, then OPEN the 3D game in the browser (PLAY LIVE mode)
 echo   session      build, then run the text session menu (option 8 also opens the game)
 echo   diag         build, then print cwd / exe dir / content root / missing files
