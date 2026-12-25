@@ -51,6 +51,7 @@ run "pack replay viewer"                python3 scripts/pack_viewer.py
 run "viewer smoke test (headless)"      node tools/ci/check_viewer.js viewer/replay_rainline.html
 run "pack GridEd Studio viewer"         python3 scripts/pack_viewer.py --template viewer/studio/index.html --brain content/data/ai_concepts.weights --out viewer/grided_studio.html
 run "studio smoke test (headless GL)"   node tools/ci/check_studio.js viewer/grided_studio.html
+run "render shapers: shader parse + stub frame"   node tools/ci/check_renderer_glsl.js
 run_soft "real-browser render (pixels)"  bash tools/ci/check_render.sh viewer/grided_studio.html
 run "cross-platform target matrix"      python3 tools/ci/check_targets.py
 run "input routing fixture up to date"  bash tools/ci/check_input_golden.sh

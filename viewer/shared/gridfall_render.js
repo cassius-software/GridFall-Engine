@@ -1133,6 +1133,31 @@ in vec3 vCol;
 out vec4 oColor;
 void main() { oColor = vec4(vCol, 1.0); }`;
 
+  const FS_BLOOM = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+in vec2 vUv;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+uniform float uRadius;
+out vec4 oColor;
+void main() {
+  // gaussian-weighted 13-tap, offsets along a golden spiral
+  vec3 acc = texture(uSrc, vUv).rgb * 0.6;
+  float sum = 0.6;
+  for (int i = 0; i < 12; i++) {
+    float t = float(i) + 1.0;
+    float ang = t * 2.39996322972865;
+    float rr = sqrt(t / 13.0);
+    float w = exp(-t * 0.16);
+    vec2 off = vec2(cos(ang), sin(ang)) * rr * uRadius * uTexel;
+    acc += texture(uSrc, vUv + off).rgb * w;
+    sum += w;
+  }
+  oColor = vec4(acc / sum, 1.0);
+}`;
+
   const FS_BRIGHT = `#version 300 es
 precision highp float;
 precision highp int;
@@ -1172,21 +1197,39 @@ void main() {
   c += texture(uSrc, vUv + vec2(-1.0, 1.0) * uTexel).rgb + texture(uSrc, vUv + vec2(1.0, 1.0) * uTexel).rgb;
   oColor = vec4(c / 8.0, 1.0);
 }`;
-  const FS_UP = `#version 300 es
+  const FS_DOF = `#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
 in vec2 vUv;
-uniform sampler2D uSrc;
+uniform sampler2D uSrc, uDepth;
 uniform vec2 uTexel;
+uniform float uFocus, uBlur, uNear, uFar;
 out vec4 oColor;
+// NDC depth [0 near, 1 far] -> view z, with the same perspective a 2-sided
+// reversed-Z-free camera uses (near at 0, far at 1)
+float viewDepth(float nd, float near, float far) {
+  return 2.0 * near * far / ((far + near) - (far - near) * nd);
+}
+// CoC: zero at focus, saturates to 1 far from it (near or far)
 void main() {
-  vec3 c = vec3(0.0);
-  c += texture(uSrc, vUv + vec2(-2.0, 0.0) * uTexel).rgb + texture(uSrc, vUv + vec2(2.0, 0.0) * uTexel).rgb;
-  c += texture(uSrc, vUv + vec2(0.0, -2.0) * uTexel).rgb + texture(uSrc, vUv + vec2(0.0, 2.0) * uTexel).rgb;
-  c += (texture(uSrc, vUv + vec2(-1.0, 1.0) * uTexel).rgb + texture(uSrc, vUv + vec2(1.0, 1.0) * uTexel).rgb
-      + texture(uSrc, vUv + vec2(-1.0, -1.0) * uTexel).rgb + texture(uSrc, vUv + vec2(1.0, -1.0) * uTexel).rgb) * 2.0;
-  oColor = vec4(c / 12.0, 1.0);
+  float nd = clamp(texture(uDepth, vUv).r, 0.0, 1.0);
+  float z = viewDepth(nd, uNear, uFar);
+  float coc = clamp(abs(1.0 / max(z, 0.01) - 1.0 / max(uFocus, 0.01)) / (1.0 / max(uFocus, 0.01)), 0.0, 1.0);
+  float r = coc * uBlur;
+  if (r < 0.5 || coc <= 0.0) { oColor = vec4(texture(uSrc, vUv).rgb, 1.0); return; }
+  vec3 acc = texture(uSrc, vUv).rgb;
+  float sum = 1.0;
+  // golden-angle spiral, 12 taps, uniform disc coverage (Shechtman 2004)
+  for (int i = 0; i < 12; i++) {
+    float t = float(i) + 0.5;
+    float ang = t * 2.39996322972865;
+    float rr = sqrt(t / 12.0);
+    vec2 off = vec2(cos(ang), sin(ang)) * rr * r * uTexel;
+    acc += texture(uSrc, vUv + off).rgb;
+    sum += 1.0;
+  }
+  oColor = vec4(acc / sum, 1.0);
 }`;
 
   const FS_COMPOSITE = `#version 300 es
@@ -1196,20 +1239,22 @@ precision highp sampler2D;
 in vec2 vUv;
 uniform sampler2D uHdr, uBloom;
 uniform vec3 uGrade, uLift, uGain;
-uniform float uExposure, uBloomK, uTime, uVignette, uGrain, uAberration, uSaturation;
+uniform float uExposure, uBloomK, uTime, uVignette, uGrain, uAberration, uSaturation, uDistort;
 out vec4 oColor;
 ${GLSL_HASH}vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   vec2 c = vUv - 0.5;
   float r2 = dot(c, c);
+  // barrel lens: corner samples are pushed outward, the centre is left alone
+  vec2 uv = vUv + c * r2 * uDistort;
   vec3 hdr;
   if (uAberration > 0.0) {
     vec2 o = c * r2 * uAberration;
-    hdr = vec3(texture(uHdr, vUv + o).r, texture(uHdr, vUv).g, texture(uHdr, vUv - o).b);
-  } else hdr = texture(uHdr, vUv).rgb;
+    hdr = vec3(texture(uHdr, uv + o).r, texture(uHdr, uv).g, texture(uHdr, uv - o).b);
+  } else hdr = texture(uHdr, uv).rgb;
   // exposure (uExposure carries the EV100 calibration, see R.render), then the
   // already-exposed bloom
-  vec3 col = aces(hdr * uExposure + texture(uBloom, vUv).rgb * uBloomK);
+  vec3 col = aces(hdr * uExposure + texture(uBloom, uv).rgb * uBloomK);
   float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
   col = mix(vec3(l), col, uSaturation);
   col = col * uGain + uLift * (1.0 - col);
@@ -1355,7 +1400,7 @@ void main() {
     const o = opts || {};
     const R = { ok: false, reason: "", stats: { draws: 0, tris: 0, lights: 0, characters: 0 }, models: {}, env: null,
                 toggles: { shadows: true, ssao: true, bloom: true, ibl: true, rain: true, normalMaps: true, fxaa: true, skinning: true,
-                           characters: true, detail: true, grade: true, lampShadows: true, cover: true },
+                           characters: true, detail: true, grade: true, lampShadows: true, cover: true, dof: true, lens: true },
                 // Photometric calibration. One HDR unit is unitNits cd/m^2 and a
                 // light of intensity 1 is unitNits candela, so the studio's
                 // numbers keep their meaning: a lantern (intensity 9, colour
@@ -1381,6 +1426,8 @@ void main() {
                         scatterG: 0.5, wet: 1.0, emissiveGain: 2.0,
                         bloom: 0.055, threshold: 1.1, vignette: 0.42, grain: 0.022, aberration: 0.006,
                         saturation: 0.86, lift: [0.0008, 0.0012, 0.0022], gain: [1.02, 1.0, 0.97],
+                        // cinematic finishing
+                        dof: 1.0, dofFocus: 2.5, dofBlur: 9.0, distortion: 0.045,
                         // rain: 2-3 mm drops fall at 6.5-8 m/s (Gunn & Kinzer 1949); a
                         // streak is speed x exposure time (1/60 s); drops ~2 mm across
                         rainCount: 8000, rainSpeed: 7.2, rainShutter: 1 / 60, rainDrop: 0.002, rainLight: 1.0 },
@@ -1417,8 +1464,9 @@ void main() {
         prefilter: compile(VS_FS, FS_PREFILTER, "prefilter"), brdf: compile(VS_FS, FS_BRDF, "brdf"),
         bake: compile(VS_FS, FS_BAKE, "bake"),
         sky: compile(VS_FS, FS_SKY, "sky"), rain: compile(VS_RAIN, FS_RAIN, "rain"), line: compile(VS_LINE, FS_LINE, "line"),
-        bright: compile(VS_FS, FS_BRIGHT, "bright"), down: compile(VS_FS, FS_DOWN, "down"), up: compile(VS_FS, FS_UP, "up"),
+        bright: compile(VS_FS, FS_BRIGHT, "bright"), down: compile(VS_FS, FS_DOWN, "down"),
         composite: compile(VS_FS, FS_COMPOSITE, "composite"), fxaa: compile(VS_FS, FS_FXAA, "fxaa"),
+        dof: compile(VS_FS, FS_DOF, "dof"), bloom: compile(VS_FS, FS_BLOOM, "bloom"),
       };
     } catch (e) { R.reason = e.message; return R; }
     R.programs = P;
@@ -1560,15 +1608,17 @@ void main() {
       const ao = keepT(tex2d(hw, hh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR));
       const ao2 = keepT(tex2d(hw, hh, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR));
       const ldr = keepT(tex2d(w, h, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, gl.LINEAR));
+      const dofTex = keepT(tex2d(w, h, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR));
+      const dofDepth = keepT(tex2d(w, h, gl.DEPTH_COMPONENT24, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, gl.NEAREST));
       const bloom = [];
       for (let i = 0; i < 5; i++) {
         const bw = Math.max(1, w >> (i + 1)), bh = Math.max(1, h >> (i + 1));
         const t = keepT(tex2d(bw, bh, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gl.LINEAR));
         bloom.push({ t, w: bw, h: bh, f: keepF(fbo(t, null)) });
       }
-      tg = { textures, fbos, depth, hdr, ao, ao2, ldr, bloom, hw, hh,
+      tg = { textures, fbos, depth, hdr, ao, ao2, ldr, dof: dofTex, dofDepth, bloom, hw, hh,
              pre: keepF(fbo(null, depth)), main: keepF(fbo(hdr, depth)), aoF: keepF(fbo(ao, null)),
-             ao2F: keepF(fbo(ao2, null)), ldrF: keepF(fbo(ldr, null)) };
+             ao2F: keepF(fbo(ao2, null)), ldrF: keepF(fbo(ldr, null)), dofF: keepF(fbo(dofTex, dofDepth)) };
     };
 
     // ---- models --------------------------------------------------------
@@ -2232,6 +2282,28 @@ void main() {
         gl.depthMask(true); gl.disable(gl.BLEND);
         R.stats.passes.push("rain");
       }
+      // 3b. cinematic depth of field: blur the world (sky + geometry + rain,
+      // not the viewmodel) by per-pixel CoC, writing the blurred frame into
+      // the DOF target. The viewmodel is drawn on top afterwards, crisp.
+      const dofOn = !!(R.toggles.dof && R.look.dof > 0.01);
+      if (dofOn) {
+        unbindAll();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, tg.dofF.fb);
+        gl.viewport(0, 0, W, H);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.useProgram(P.dof);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.hdr); gl.uniform1i(P.dof.u("uSrc"), 0);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tg.depth); gl.uniform1i(P.dof.u("uDepth"), 1);
+        gl.uniform2f(P.dof.u("uTexel"), 1 / W, 1 / H);
+        gl.uniform1f(P.dof.u("uFocus"), Math.max(0.2, R.look.dofFocus || 2.5));
+        gl.uniform1f(P.dof.u("uBlur"), R.look.dofBlur * R.look.dof);
+        gl.uniform1f(P.dof.u("uNear"), f.near != null ? f.near : 0.05);
+        gl.uniform1f(P.dof.u("uFar"), f.far != null ? f.far : 120);
+        fsDraw();
+        R.stats.passes.push("dof");
+      }
+
       // first-person weapons: view-space boxes, lit in world space
       const vm = f.viewmodel;
       if (vm && ((vm.list && vm.list.length) || (vm.flash && vm.flash.length))) {
@@ -2277,11 +2349,12 @@ void main() {
       // 4. bloom
       if (R.toggles.bloom) {
         const B = tg.bloom;
+        const frameTex = dofOn ? tg.dof : tg.hdr;
         unbindAll();
         gl.bindFramebuffer(gl.FRAMEBUFFER, B[0].f.fb);
         gl.viewport(0, 0, B[0].w, B[0].h);
         gl.useProgram(P.bright);
-        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.hdr); gl.uniform1i(P.bright.u("uSrc"), 0);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.uniform1i(P.bright.u("uSrc"), 0);
         gl.uniform2f(P.bright.u("uTexel"), 1 / W, 1 / H);
         gl.uniform1f(P.bright.u("uThreshold"), L.threshold);
         gl.uniform1f(P.bright.u("uExposure"), exposure);
@@ -2295,14 +2368,18 @@ void main() {
           gl.uniform2f(P.down.u("uTexel"), 1 / B[i - 1].w, 1 / B[i - 1].h);
           fsDraw();
         }
-        gl.useProgram(P.up);
+        gl.useProgram(P.bloom);
+        // gaussian-weighted upsample, additive: each mip is blurred (not just
+        // box-averaged) and ADDED to the previous (coarser) mip, so the glow
+        // reads as a soft luminous halo, not a wash
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
         for (let i = B.length - 1; i > 0; i--) {
           unbindAll();
           gl.bindFramebuffer(gl.FRAMEBUFFER, B[i - 1].f.fb);
           gl.viewport(0, 0, B[i - 1].w, B[i - 1].h);
-          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, B[i].t); gl.uniform1i(P.up.u("uSrc"), 0);
-          gl.uniform2f(P.up.u("uTexel"), 1 / B[i].w, 1 / B[i].h);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, B[i].t); gl.uniform1i(P.bloom.u("uSrc"), 0);
+          gl.uniform2f(P.bloom.u("uTexel"), 1 / B[i].w, 1 / B[i].h);
+          gl.uniform1f(P.bloom.u("uRadius"), 1.4 * i);
           fsDraw();
         }
         gl.disable(gl.BLEND);
@@ -2314,7 +2391,8 @@ void main() {
       gl.bindFramebuffer(gl.FRAMEBUFFER, tg.ldrF.fb);
       gl.viewport(0, 0, W, H);
       gl.useProgram(P.composite);
-      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tg.hdr); gl.uniform1i(P.composite.u("uHdr"), 0);
+      const frameTex = dofOn ? tg.dof : tg.hdr;
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, frameTex); gl.uniform1i(P.composite.u("uHdr"), 0);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tg.bloom[0].t); gl.uniform1i(P.composite.u("uBloom"), 1);
       const gr = R.toggles.grade;
       gl.uniform3fv(P.composite.u("uGrade"), f.grade || [1, 1, 1]);
@@ -2327,6 +2405,7 @@ void main() {
       gl.uniform1f(P.composite.u("uGrain"), gr ? L.grain : 0);
       gl.uniform1f(P.composite.u("uAberration"), gr ? L.aberration * (f.venom ? 4 : 1) : 0);
       gl.uniform1f(P.composite.u("uSaturation"), gr ? L.saturation : 1);
+      gl.uniform1f(P.composite.u("uDistort"), R.toggles.lens ? (L.distortion || 0) : 0);
       fsDraw();
       unbindAll();
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
