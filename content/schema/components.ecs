@@ -1,0 +1,104 @@
+# GRIDFALL component IDL  (compiled by tools/gridc -> src/generated/components_generated.hpp)
+#
+# This file is the single source of truth for simulation component layout.
+# Adding a component here and re-running `gridc codegen` is the ONLY supported
+# way to add data to the simulation. Do not hand-write component structs.
+#
+# Types: f32 u32 i32 u16 u8 bool vec3 quat
+#   vec3 -> float[4] (xyz + pad, 16B aligned, SIMD safe)
+#   quat -> float[4] (xyzw)
+
+component Transform {
+  pos    vec3
+  rot    quat
+  scale  vec3
+}
+
+component Velocity {
+  vel vec3
+}
+
+component Health {
+  current    f32
+  max        f32
+  overcharge f32   # Scorpion Venom damage buffer, drained before `current`
+  armor_j    f32   # kinetic resistance of intact armour plates
+  plates     u8    # live plate bitmask (bit0 head, bit1 torso, bit2 limbs)
+  team       u8
+  flags      u8
+}
+
+component Perception {
+  suspicion          f32
+  confidence         f32
+  last_known_pos     vec3
+  state              u8
+  radio_operator     u8
+  radio_timer_ticks  i32
+  witness            u8
+  facing             f32   # yaw (rad) the vision cone points along (hashed: it decides what is seen)
+  stimulus_pos       vec3  # last heard/seen stimulus; DETECTION walks here to inspect
+  contact            u8    # 1 = saw or heard Kira this tick (drives the sector EVASION clock)
+}
+
+component AgentState {
+  role          u8
+  squad         u16
+  target_index  u32
+  stuck_ticks   u32
+  path_len      u32
+  fire_cd       i32   # ticks until this agent may fire again
+  counter_venom u8    # GRID ATU elite running its own Venom (1 = active)
+  is_atu        u8
+  wave          u8    # 0 = sector garrison, 1..6 = heat tier whose wave deployed it
+  gadget_cd     i32   # ticks until this agent may throw a flashbang / frag / smoke again
+}
+
+component PlayerState {
+  venom_ticks_remaining i32
+  neural_debt           f32
+  heat_tier             u8    # 0..6 evidence-driven escalation ladder
+  disguise_tier         u8
+  crouched              u8
+  sprinting             u8
+  left_weapon           u8    # ballistic::WeaponId in the L2 hand
+  right_weapon          u8    # ballistic::WeaponId in the R2 hand
+  fire_cd_left          i32
+  fire_cd_right         i32
+  mounted_vehicle       u32   # 0xFFFFFFFF = on foot
+  trauma_events         u32   # running count, surfaced in the HUD/trace
+}
+
+# WS-4: a dead agent's body. Ragdoll root motion (launched by fatal 12 ga /
+# 40 mm / Venom hits, or thrown over a ledge by a CQC execution), the trauma
+# that killed it, and whether Kira lowered and hid it after a ghost takedown.
+component Corpse {
+  vel         vec3  # root velocity, m/s (world time); zero once at rest
+  ticks       i32   # ticks since death (0 = fresh: same-tick pellets still add momentum)
+  severed_lo  u32   # severed_bone_bitmask bits 0..31 (head 0, torso 8, limbs 24)
+  severed_hi  u32   # bits 32..63 (upper limb 40, lower limb 48, spine 56)
+  impacts     u16   # walls / props the body has slammed into
+  cause       u8    # 1 gunfire, 2 blast, 3 CQC ghost takedown, 4 CQC execution
+  lowered     u8    # 1 = lowered and dragged into shadow (harder to discover)
+}
+
+# WS-5: a Winters File lying in the level. Walking over it collects it; the
+# unlock (weapon, Venom capacity, secret entry point) comes from
+# content/data/winters_files.cfg.
+component IntelItem {
+  file_id      u16   # 1..12
+  unlock_type  u8    # 0 lore, 1 weapon, 2 Venom capacity, 3 entry point
+  unlock_id    u8    # WeaponId / capacity step / entry_N
+  collected    u8
+}
+
+# WS-5: a campaign boss. Exactly one per boss agent; ordinary Grid and Delta
+# agents never carry it.
+component Boss {
+  kind          u8    # 1 PHANTOM, 2 RAPTOR, 3 GENERAL BENTLEY WINTERS
+  camo          u8    # PHANTOM: 1 = optical camouflage engaged
+  alerted       u8    # 1 = the boss has been alerted (boss_alert traps fire once)
+  stripped      u8    # RAPTOR: 1 = armour plating sheared off
+  reveal_ticks  i32   # PHANTOM: ticks the camouflage stays down after a strike or a hit
+  strike_cd     i32   # PHANTOM: CQC ambush cooldown (world ticks)
+}

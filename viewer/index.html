@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GRIDFALL - Deterministic Replay Debugger (Rainline / Sector 07)</title>
+<style>
+  :root {
+    --bg:#070b0a; --panel:#0d1512; --line:#1d2b25; --ink:#cfe8dc; --dim:#6f8b80;
+    --emerald:#39ff88; --amber:#ffb347; --crimson:#ff4d5e; --cyan:#4de2ff; --violet:#b07cff;
+    --steel:#8fa3ab;
+  }
+  * { box-sizing: border-box; }
+  html,body { margin:0; height:100%; background:
+      radial-gradient(1200px 600px at 60% -10%, #0f1a16 0%, #070b0a 60%, #050807 100%);
+      color:var(--ink); font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  #app { display:grid; grid-template-columns: 1fr 330px; grid-template-rows: auto 1fr auto; height:100%; gap:10px; padding:10px; }
+  header { grid-column:1/3; display:flex; align-items:baseline; gap:14px; border-bottom:1px solid var(--line); padding-bottom:8px; }
+  header h1 { font-size:15px; margin:0; letter-spacing:.18em; color:var(--emerald); font-weight:700; }
+  header .sub { color:var(--dim); letter-spacing:.08em; font-size:11px; }
+  header .right { margin-left:auto; display:flex; gap:12px; align-items:center; font-size:11px; color:var(--dim); }
+  canvas { width:100%; height:100%; display:block; background:#050908; border:1px solid var(--line); border-radius:4px; }
+  #stage { position:relative; min-height:0; }
+  #sidebar { display:flex; flex-direction:column; gap:8px; min-height:0; overflow:hidden; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:8px 10px; }
+  .card h2 { margin:0 0 6px; font-size:10px; letter-spacing:.18em; color:var(--dim); font-weight:600; text-transform:uppercase; }
+  .row { display:flex; justify-content:space-between; gap:8px; }
+  .val { color:var(--ink); }
+  .mono { font-variant-numeric: tabular-nums; }
+  .obj { display:flex; justify-content:space-between; gap:6px; padding:2px 0; border-bottom:1px dotted #16211d; font-size:12px; }
+  .obj:last-child { border-bottom:none; }
+  .st-DONE { color:var(--emerald); } .st-ACTIVE { color:var(--amber); } .st-locked { color:#3d4a45; }
+  #log { overflow:auto; flex:1; min-height:80px; font-size:11px; }
+  .ev { display:grid; grid-template-columns: 52px 1fr; gap:6px; padding:2px 0; border-bottom:1px solid #101916; cursor:pointer; }
+  .ev:hover { background:#12201b; }
+  .ev .t { color:var(--dim); }
+  .ev .k { color:var(--cyan); } .ev.k-radio .k{color:var(--emerald);} .ev.k-alarm .k{color:var(--crimson);}
+  .ev.k-collapse .k{color:var(--amber);} .ev.k-objective .k{color:var(--violet);} .ev.k-mission .k{color:var(--emerald);}
+  footer { grid-column:1/3; display:flex; gap:10px; align-items:center; }
+  button { background:#11201a; color:var(--ink); border:1px solid var(--line); border-radius:3px; padding:5px 10px;
+           font:inherit; cursor:pointer; letter-spacing:.06em; }
+  button:hover { border-color:var(--emerald); color:var(--emerald); }
+  button.on { background:#12301f; border-color:var(--emerald); color:var(--emerald); }
+  input[type=range] { flex:1; accent-color:var(--emerald); }
+  .bar { height:6px; background:#101a16; border:1px solid var(--line); border-radius:3px; overflow:hidden; }
+  .bar > i { display:block; height:100%; background:var(--emerald); width:0%; transition:width .08s linear; }
+  .bar.debt > i { background:var(--crimson); }
+  .stars { letter-spacing:2px; color:var(--crimson); }
+  .legend { display:flex; flex-wrap:wrap; gap:8px; font-size:10px; color:var(--dim); }
+  .legend i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+  #err { position:absolute; inset:0; display:none; place-items:center; text-align:center; padding:30px; color:var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>GRIDFALL</h1>
+    <span class="sub">DETERMINISTIC REPLAY DEBUGGER &mdash; RAINLINE / SECTOR 07</span>
+    <span class="right">
+      <span id="ticklbl">tick 0</span>
+      <span id="hashlbl"></span>
+    </span>
+  </header>
+
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="err">
+      <div>
+        <p><strong>No trace embedded.</strong></p>
+        <p>Build one with:<br><code>gridfall_runtime --demo --trace build/trace_rainline.json</code><br>
+        then inline it:<br><code>python3 scripts/pack_viewer.py</code></p>
+      </div>
+    </div>
+  </div>
+
+  <aside id="sidebar">
+    <div class="card">
+      <h2>Simulation clock</h2>
+      <div class="row"><span>TICK / 60&nbsp;Hz</span><span class="val mono" id="s-tick">0</span></div>
+      <div class="row"><span>TIME GROUP WORLD</span><span class="val mono" id="s-world">1.00x</span></div>
+      <div class="row"><span>TIME GROUP PLAYER</span><span class="val mono" id="s-player">1.00x</span></div>
+      <div class="row"><span>SCORPION VENOM</span><span class="val mono" id="s-venom">off</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Venom meter / neural debt</h2>
+      <div class="bar"><i id="bar-venom"></i></div>
+      <div style="height:4px"></div>
+      <div class="bar debt"><i id="bar-debt"></i></div>
+    </div>
+
+    <div class="card">
+      <h2>Heat &amp; alarm</h2>
+      <div class="row"><span>HEAT TIER</span><span class="stars" id="s-heat">&#9734;&#9734;&#9734;&#9734;&#9734;&#9734;</span></div>
+      <div class="row"><span>ESCALATION</span><span class="val" id="s-tier">GHOST</span></div>
+      <div class="row"><span>SECTOR PHASE</span><span class="val" id="s-phase">NORMAL</span></div>
+      <div class="row"><span>SECTOR ALARM</span><span class="val" id="s-alarm">SILENT</span></div>
+      <div class="row"><span>RADIO WINDOW</span><span class="val mono" id="s-radio">0</span></div>
+      <div class="row"><span>AGENTS ALERTED</span><span class="val mono" id="s-alerted">0</span></div>
+      <div class="row"><span>STRUCT MEMBERS DOWN</span><span class="val mono" id="s-destroyed">0</span></div>
+    </div>
+
+    <div class="card">
+      <h2>Mission graph (GridScript bytecode)</h2>
+      <div id="objectives"></div>
+    </div>
+
+    <div class="card" style="flex:1; display:flex; flex-direction:column; min-height:100px;">
+      <h2>Event log</h2>
+      <div id="log"></div>
+    </div>
+
+    <div class="card">
+      <h2>Agent key</h2>
+      <div class="legend">
+        <span><i style="background:#2ee6a8"></i>normal</span>
+        <span><i style="background:#ffd166"></i>detection</span>
+        <span><i style="background:#ff4d5e"></i>alert</span>
+        <span><i style="background:#b07cff"></i>evasion</span>
+        <span><i style="background:#4de2ff"></i>searching</span>
+        <span><i style="background:#fff"></i>player</span>
+      </div>
+    </div>
+  </aside>
+
+  <footer>
+    <button id="btn-play" class="on">PAUSE</button>
+    <button id="btn-restart">RESTART</button>
+    <input id="scrub" type="range" min="0" max="0" value="0" step="1">
+    <span class="mono" id="lbl-frame" style="color:var(--dim)">0 / 0</span>
+    <button class="speed" data-s="0.25">0.25x</button>
+    <button class="speed" data-s="0.5">0.5x</button>
+    <button class="speed on" data-s="1">1x</button>
+    <button class="speed" data-s="2">2x</button>
+    <button class="speed" data-s="4">4x</button>
+  </footer>
+</div>
+
+<script>
+"use strict";
+const TRACE = window.__GRIDFALL_TRACE__ || null;
+const MATERIAL = ["#6f8b80", "#8a7d63", "#5d6f78", "#9aa9b0", "#3a4a44", "#6f8b80"];
+const MAT_NAME = ["glass", "drywall", "concrete", "steel", "bedrock"];
+const CONCEPT = ["PATROL","INVESTIGATE","DISGUISE_CHECK","RADIO_CALL","SUPPRESS","FLANK_L","FLANK_R",
+  "BREACH_COVER","COVER_DIVE","VENOM_POP","TERROR_FLINCH","ANTI_ARMOR","SEARCH","EVADE","REGROUP","WITNESS"];
+const STATE_NAME = {1:"normal",2:"detection",4:"alert",8:"evasion",16:"searching"};
+const STATE_COLOR = {1:"#2ee6a8",2:"#ffd166",4:"#ff4d5e",8:"#b07cff",16:"#4de2ff"};
+const OBJ_STATE = {0:"locked",1:"ACTIVE",2:"DONE",3:"FAILED"};
+
+let trace = TRACE;
+let frame = 0;
+let playing = true;
+let speed = 1;
+let acc = 0;
+let last = 0;
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const scrub = document.getElementById("scrub");
+
+function boot() {
+  if (!trace) { document.getElementById("err").style.display = "grid"; document.getElementById("cv").style.display = "none"; return; }
+  document.getElementById("hashlbl").textContent = "state " + trace.state_hash;
+  scrub.max = trace.samples.length - 1;
+  buildObjectives();
+  buildLog();
+  resize();
+  requestAnimationFrame(loop);
+}
+
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.max(320, Math.floor(r.width * dpr));
+  cv.height = Math.max(240, Math.floor(r.height * dpr));
+  cv.style.width = r.width + "px";
+  cv.style.height = r.height + "px";
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function buildObjectives() {
+  const el = document.getElementById("objectives");
+  el.innerHTML = trace.objectives.map(o =>
+    `<div class="obj"><span>${o.name}</span><span class="st-${OBJ_STATE[o.state]}">${OBJ_STATE[o.state]}</span></div>`
+  ).join("");
+}
+function buildLog() {
+  const el = document.getElementById("log");
+  el.innerHTML = trace.events.map((e, i) =>
+    `<div class="ev k-${e.kind}" data-tick="${e.tick}"><span class="t">${String(e.tick).padStart(4,"0")}</span>` +
+    `<span><span class="k">${e.kind}</span> ${e.text}</span></div>`
+  ).join("");
+  el.querySelectorAll(".ev").forEach(node => {
+    node.addEventListener("click", () => {
+      const t = +node.dataset.tick;
+      let idx = 0;
+      for (let i = 0; i < trace.samples.length; ++i) if (trace.samples[i].t <= t) idx = i;
+      frame = idx; playing = false; setPlayButton(); draw();
+    });
+  });
+}
+
+function worldToScreen(wx, wz) {
+  const W = cv.clientWidth, H = cv.clientHeight;
+  const minX = -25.5, maxX = 25.5, minZ = -17.5, maxZ = 17.5;
+  const sx = W / (maxX - minX), sz = H / (maxZ - minZ);
+  const s = Math.min(sx, sz);
+  const ox = (W - (maxX - minX) * s) / 2, oz = (H - (maxZ - minZ) * s) / 2;
+  return [ox + (wx - minX) * s, oz + (wz - minZ) * s, s];
+}
+
+function draw() {
+  if (!trace) return;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  ctx.clearRect(0, 0, W, H);
+  const smp = trace.samples[frame];
+  const destroyed = new Set(smp.x || []);
+
+  // grid
+  ctx.strokeStyle = "#0d1714"; ctx.lineWidth = 1;
+  for (let x = -24; x <= 24; x += 4) {
+    const a = worldToScreen(x, -16), b = worldToScreen(x, 16);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+  for (let z = -16; z <= 16; z += 4) {
+    const a = worldToScreen(-24, z), b = worldToScreen(24, z);
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+  }
+
+  // geometry (top-down)
+  for (const b of trace.boxes) {
+    if (destroyed.has(b.id)) continue;
+    const p0 = worldToScreen(b.min[0], b.min[2]);
+    const p1 = worldToScreen(b.max[0], b.max[2]);
+    const h = b.max[1] - b.min[1];
+    const x = Math.min(p0[0], p1[0]), y = Math.min(p0[1], p1[1]);
+    const w = Math.abs(p1[0] - p0[0]), hh = Math.abs(p1[1] - p0[1]);
+    if (b.min[1] > 2.0) continue;   // skip the slab/railing silhouette, keep the plan view readable
+    ctx.fillStyle = MATERIAL[b.mat] || "#666";
+    ctx.globalAlpha = 0.22 + Math.min(0.5, h * 0.12);
+    ctx.fillRect(x, y, Math.max(w, 1), Math.max(hh, 1));
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = (b.flags & 4) ? "#39ff8877" : "#2c3b3544";
+    ctx.strokeRect(x, y, Math.max(w, 1), Math.max(hh, 1));
+  }
+
+  // structural members
+  for (const m of trace.members) {
+    const box = trace.boxes[m.box];
+    if (!box || destroyed.has(m.box)) continue;
+    const p0 = worldToScreen(box.min[0], box.min[2]);
+    const p1 = worldToScreen(box.max[0], box.max[2]);
+    ctx.strokeStyle = "#ffb347"; ctx.lineWidth = 2;
+    ctx.strokeRect(Math.min(p0[0],p1[0])-2, Math.min(p0[1],p1[1])-2,
+                   Math.abs(p1[0]-p0[0])+4, Math.abs(p1[1]-p0[1])+4);
+    ctx.lineWidth = 1;
+  }
+
+  // player trail
+  ctx.strokeStyle = "#ffffff22"; ctx.beginPath();
+  for (let i = Math.max(0, frame - 90); i <= frame; ++i) {
+    const p = worldToScreen(trace.samples[i].p[0], trace.samples[i].p[2]);
+    if (i === Math.max(0, frame - 90)) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
+  }
+  ctx.stroke();
+
+  // player
+  const pp = worldToScreen(smp.p[0], smp.p[2]);
+  ctx.beginPath();
+  ctx.arc(pp[0], pp[1], 6, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff"; ctx.fill();
+  ctx.beginPath();
+  ctx.arc(pp[0], pp[1], 10 + (smp.light || 0) * 14, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(57,255,136," + (0.25 + (smp.venom > 0 ? 0.5 : 0.1)) + ")"; ctx.stroke();
+
+  // agents
+  let alerted = 0;
+  smp.a.forEach((a, idx) => {
+    const [ax, az, ay, state, concept, susp] = a;
+    const p = worldToScreen(ax, az);
+    const col = STATE_COLOR[state] || "#888";
+    if (state === 4) alerted++;
+    ctx.beginPath(); ctx.arc(p[0], p[1], 5, 0, Math.PI * 2);
+    ctx.fillStyle = col; ctx.fill();
+    // suspicion ring
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], 9, -Math.PI/2, -Math.PI/2 + Math.PI * 2 * Math.min(1, susp));
+    ctx.strokeStyle = susp > 0.95 ? "#ff4d5e" : "#ffffff55"; ctx.stroke();
+    // concept label
+    ctx.fillStyle = "#8fb3a6"; ctx.font = "9px ui-monospace,monospace";
+    ctx.fillText(CONCEPT[concept] || "?", p[0] + 11, p[1] + 3);
+    if (ay > 1.0) { ctx.fillStyle = "#5b7d70"; ctx.fillText("^" + ay.toFixed(1), p[0] - 6, p[1] - 12); }
+  });
+
+  // ---- HUD text overlay ----
+  ctx.fillStyle = "#cfe8dc"; ctx.font = "12px ui-monospace,monospace";
+  ctx.fillText("tick " + smp.t + "  (" + (smp.t / 60).toFixed(2) + " s)", 14, 22);
+  ctx.fillStyle = smp.alarm ? "#ff4d5e" : "#39ff88";
+  ctx.fillText(smp.alarm ? "SECTOR ALARM" : "SILENT", 14, 40);
+  ctx.fillStyle = "#6f8b80";
+  ctx.fillText("objectives " + smp.od + "/" + smp.ot + "   members down " + smp.destroyed +
+               "   heat " + smp.heat + "   light " + (smp.light || 0).toFixed(2), 14, 58);
+
+  // ---- sidebar ----
+  document.getElementById("ticklbl").textContent = "tick " + smp.t;
+  document.getElementById("s-tick").textContent = smp.t;
+  const venomOn = (smp.venom || 0) > 0.01;
+  document.getElementById("s-world").textContent = venomOn ? "0.20x" : "1.00x";
+  document.getElementById("s-player").textContent = venomOn ? "0.65x (3.25x adv)" : "1.00x";
+  document.getElementById("s-venom").textContent = venomOn ? "ACTIVE" : "off";
+  document.getElementById("s-venom").style.color = venomOn ? "var(--emerald)" : "var(--dim)";
+  document.getElementById("bar-venom").style.width = ((smp.venom || 0) * 100).toFixed(1) + "%";
+  document.getElementById("bar-debt").style.width = Math.min(100, (smp.debt || 0) * 400).toFixed(1) + "%";
+  const tier = Math.max(0, Math.min(6, smp.heat | 0));
+  document.getElementById("s-heat").textContent = "★".repeat(tier) + "☆".repeat(6 - tier);
+  // WS-3: six tiers with the Project Scorpion vision's units + the five-phase threat matrix
+  const TIERS = ["GHOST", "LOCAL SECURITY", "TACTICAL QRF", "HEAVY STRIKE FORCE", "RECON ROTORCRAFT",
+                 "PMC SIEGE", "BLACK-SITE KILL-SQUAD"];
+  const PHASES = { 1: "NORMAL", 2: "DETECTION", 4: "ALERT", 8: "EVASION", 16: "SEARCHING" };
+  document.getElementById("s-tier").textContent = TIERS[tier];
+  const ph = smp.ph | 0;
+  document.getElementById("s-phase").textContent = (PHASES[ph] || "NORMAL") +
+    (ph === 4 && smp.at !== undefined ? " " + Number(smp.at).toFixed(0) + "s" : "") +
+    (ph === 8 && smp.et !== undefined ? " " + Number(smp.et).toFixed(0) + "s" : "") +
+    ((smp.cu | 0) > 0 ? " · EXTRADITED" : "");
+  document.getElementById("s-alarm").textContent = smp.alarm ? "RAISED" : "SILENT";
+  document.getElementById("s-alarm").style.color = smp.alarm ? "var(--crimson)" : "var(--emerald)";
+  document.getElementById("s-radio").textContent = smp.radio > 0 ? (smp.radio + " broadcasting") : "clear";
+  document.getElementById("s-radio").style.color = smp.radio > 0 ? "var(--amber)" : "var(--dim)";
+  document.getElementById("s-alerted").textContent = alerted;
+  document.getElementById("s-destroyed").textContent = smp.destroyed;
+  document.getElementById("lbl-frame").textContent = frame + " / " + (trace.samples.length - 1);
+  scrub.value = frame;
+
+  // objectives reflect the *replayed* completion count
+  const rows = document.querySelectorAll("#objectives .obj");
+  rows.forEach((row, i) => {
+    const done = i < smp.od;
+    row.lastElementChild.textContent = done ? "DONE" : (i === smp.od ? "ACTIVE" : "locked");
+    row.lastElementChild.className = done ? "st-DONE" : (i === smp.od ? "st-ACTIVE" : "st-locked");
+  });
+}
+
+function loop(ts) {
+  const dt = last ? (ts - last) / 1000 : 0;
+  last = ts;
+  if (playing) {
+    acc += dt * 60 * speed;              // samples are every 2 ticks
+    if (acc >= 1) {
+      const step = Math.floor(acc);
+      acc -= step;
+      frame += step;
+      if (frame >= trace.samples.length) { frame = trace.samples.length - 1; playing = false; setPlayButton(); }
+      draw();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+function setPlayButton() {
+  const b = document.getElementById("btn-play");
+  b.textContent = playing ? "PAUSE" : "PLAY";
+  b.classList.toggle("on", playing);
+}
+
+document.getElementById("btn-play").addEventListener("click", () => {
+  if (!trace) return;
+  if (!playing && frame >= trace.samples.length - 1) frame = 0;
+  playing = !playing; setPlayButton();
+});
+document.getElementById("btn-restart").addEventListener("click", () => {
+  frame = 0; acc = 0; playing = true; setPlayButton(); draw();
+});
+scrub.addEventListener("input", e => { frame = +e.target.value; playing = false; setPlayButton(); draw(); });
+document.querySelectorAll(".speed").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".speed").forEach(o => o.classList.remove("on"));
+  b.classList.add("on"); speed = +b.dataset.s;
+}));
+window.addEventListener("keydown", e => {
+  if (!trace) return;
+  if (e.code === "Space") { e.preventDefault(); document.getElementById("btn-play").click(); }
+  if (e.code === "ArrowRight") { frame = Math.min(trace.samples.length - 1, frame + 1); draw(); }
+  if (e.code === "ArrowLeft") { frame = Math.max(0, frame - 1); draw(); }
+});
+window.addEventListener("resize", () => { if (trace) { resize(); draw(); } });
+
+boot();
+</script>
+</body>
+</html>

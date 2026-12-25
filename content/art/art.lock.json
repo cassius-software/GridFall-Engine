@@ -1,0 +1,117 @@
+{
+  "outputs": {
+    "content/art/characters/grid_atu.glb": {
+      "asset": "grid_atu",
+      "bytes": 2398880,
+      "license": "MIT",
+      "report": {
+        "height_m": 1.8441036939620972,
+        "joints": 80,
+        "materials": [
+          {
+            "name": "sm002_body",
+            "size": 1024
+          },
+          {
+            "name": "sm002_head",
+            "size": 512
+          },
+          {
+            "name": "sm002_helmet",
+            "size": 512
+          },
+          {
+            "name": "sm002_equipment",
+            "size": 512
+          },
+          {
+            "name": "sm002_combat_knife",
+            "size": 512
+          }
+        ],
+        "triangles": 15387,
+        "vertices": 12383
+      },
+      "sha256": "355a8d087ac8e4800ead122a362e9be1ab0fa2c481c5d534dd6e800ec868750c"
+    },
+    "content/art/characters/grid_police.glb": {
+      "asset": "grid_police",
+      "bytes": 1314592,
+      "license": "MIT",
+      "report": {
+        "height_m": 1.8114888668060303,
+        "joints": 80,
+        "materials": [
+          {
+            "name": "m220_body",
+            "size": 1024
+          },
+          {
+            "name": "m220_head",
+            "size": 512
+          },
+          {
+            "name": "m220_equipment",
+            "size": 512
+          },
+          {
+            "name": "m220_pistol",
+            "size": 512
+          }
+        ],
+        "triangles": 8687,
+        "vertices": 5706
+      },
+      "sha256": "0701f414de0dfd366ffcc48887733f06a3187d50a03dc37feebeb8e91a77eac6"
+    },
+    "content/art/characters/kira.glb": {
+      "asset": "kira",
+      "bytes": 2390288,
+      "license": "MIT",
+      "report": {
+        "height_m": 1.776856780052185,
+        "joints": 80,
+        "materials": [
+          {
+            "name": "sf003_body",
+            "size": 1024
+          },
+          {
+            "name": "sf003_head",
+            "size": 1024
+          },
+          {
+            "name": "sf003_helmet",
+            "size": 512
+          },
+          {
+            "name": "sf003_equipment",
+            "size": 512
+          }
+        ],
+        "triangles": 13015,
+        "vertices": 9565
+      },
+      "sha256": "b9ffdfdb17963f9efc38760c9541fcba8413e0ad96f8364e441ea8a7a920987e"
+    },
+    "content/art/env/potsdamer_platz_1k.hdr": {
+      "asset": "hdri_potsdamer_platz",
+      "bytes": 1540678,
+      "license": "CC0-1.0",
+      "report": {
+        "dims": "-Y 512 +X 1024"
+      },
+      "sha256": "7afe4c2f9700ee78c7477c53fa355463d7dda1fdede401432d6b5f9ff0a95696"
+    },
+    "content/art/props/lantern.glb": {
+      "asset": "lantern",
+      "bytes": 1751108,
+      "license": "CC0-1.0",
+      "report": {
+        "images": 4,
+        "meshes": 3
+      },
+      "sha256": "b69b12133bed57a274148abe50fc73ee71aa2d89c63b4cca825889bac5e11ca6"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# ===========================================================================
+# EXTRADITED / CUSTODY LOCK - the charge sheet read out when the Grid takes
+# Kira alive (heat tier >= custody.downed_min_tier, or surrounded at low HP).
+# Story data: rewrite freely, no recompile needed.
+#
+#   prosecutor = <name>
+#   office     = <office>
+#   charge <source> <per_count> <title>
+#
+# <source> is a lifetime evidence channel (witness camera kill destruction
+# loud_weapon alarm collateral) or a counter (kills, grid_units). One count is
+# filed per <per_count> units; a charge with zero counts is left off the sheet.
+# From Kira's side every count is a lie the Grid manufactured or a fight she
+# did not start - the sheet is the frame, written in the Grid's voice.
+# ===========================================================================
+prosecutor = Cameron Phoenix
+office = East Island District Attorney - Grid Tribunal, Sector 07
+
+charge kills        1.0   Murder of a Grid peace officer
+charge grid_units   1.0   Murder of a federal tactical operator (aggravated)
+charge witness      3.0   Assault on a peace officer in the course of duty
+charge camera       2.0   Destruction of surveillance evidence
+charge destruction  4.0   Domestic terrorism - destruction of critical infrastructure
+charge loud_weapon  6.0   Discharge of an unregistered automatic weapon in a public place
+charge alarm        1.0   Obstruction of the Grid emergency network
+charge collateral   1.0   Reckless endangerment of civilians
