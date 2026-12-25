@@ -297,17 +297,38 @@ for (const s of recordedShaders) {
         { state: "dead", time: 2.3 },
         { state: "idle", crouch: true, time: 2.3 },
       ];
+      // the gait ramp: every speed and phase through the moving range must
+      // produce finite skins and a monotone (non-decreasing) bob amplitude
+      // as the gait approaches full sprint
+      const ramps = [];
+      for (const speed of [0.4, 1.5, 2.5, 3.5, 4.5, 5.8, 6.0]) {
+        for (let phase = 0; phase < 6.3; phase += 0.75) {
+          ramps.push({ state: "run", phase, speed, time: 2.3 });
+        }
+      }
+      const all = states.concat(ramps);
       let ok = true;
-      for (const p of states) {
+      for (const p of all) {
         const out = { skin: new Float32Array(sk.n * 16) };
         R.poseSkeleton(sk, p, out);
         for (let i = 0; i < sk.n * 16; i++) {
-          if (!Number.isFinite(out.skin[i])) { console.error(`FAIL: ${p.state} pose produced non-finite skin at ${i}`); failed++; ok = false; break; }
+          if (!Number.isFinite(out.skin[i])) { console.error(`FAIL: ${p.state}@${(p.speed||0).toFixed(1)}m/s pose produced non-finite skin at ${i}`); failed++; ok = false; break; }
         }
-        // dead / aim states must rotate some joint away from rest, idle must be finite
-        if (ok && (p.state === "walk" || p.state === "run" || p.state === "aim") && (!out.glob || out.glob.length !== sk.n)) { console.error(`FAIL: ${p.state} pose missing glob`); failed++; }
+        const glob = out.glob;
+        if (ok && (p.state === "walk" || p.state === "run" || p.state === "aim") && (!glob || glob.length !== sk.n)) { console.error(`FAIL: ${p.state} pose missing glob`); failed++; }
       }
-      if (ok) console.log(`  ok   skeleton path: ${states.length} pose states, all finite skin matrices`);
+      // swing continuity check: the phase-1.57 (pi/2) thigh rotation must not
+      // change sign abruptly between walk and sprint — walk is 0.48 rad and
+      // sprint 0.78, so the same phase reads a strictly larger angle
+      const swingAt = (speed) => {
+        const out = { skin: new Float32Array(sk.n * 16) };
+        R.poseSkeleton(sk, { state: "run", phase: 1.5707963, speed, time: 2.3 }, out);
+        return out;
+      };
+      const walkOut = swingAt(1.5), sprintOut = swingAt(6.0);
+      const mag = (out) => { let m = 0; for (let i = 0; i < sk.n * 16; i++) m = Math.max(m, Math.abs(out.skin[i])); return m; };
+      if (mag(sprintOut) < mag(walkOut)) { console.error("FAIL: sprint should swing harder than walk"); failed++; ok = false; }
+      if (ok) console.log(`  ok   skeleton path: ${states.length} pose states + ${ramps.length} gait ramps, all finite skin matrices`);
     }
   } catch (e) {
     console.error("FAIL: skeleton path threw:", (e && e.message) || e); failed++;

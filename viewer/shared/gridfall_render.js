@@ -1349,7 +1349,11 @@ void main() {
     const st = p.state || "idle", ph = p.phase || 0, sp = Math.min(1, (p.speed || 0) / 6.0);
     const aimP = p.aimPitch || 0, t = p.time || 0;
     const moving = st === "walk" || st === "run";
-    const swing = moving ? (st === "run" ? 0.78 : 0.48) : 0;
+    // the gait is a continuum, not a step: walk -> sprint ramps the swing, the
+    // forward lean and the bob amplitude with the speed, so a guard drifting
+    // across the threshold does not snap between two poses mid-frame
+    const gait = Math.max(0, Math.min(1, (sp - 0.05) / 0.95));   // 0 at ~0.3 m/s, 1 at full sprint
+    const swing = moving ? (0.48 + 0.30 * gait) : 0;
     const armed = p.armed !== false;
     // arms down out of the A-pose
     add("LUpperArm", "Z", -0.62); add("RUpperArm", "Z", 0.62);
@@ -1360,9 +1364,9 @@ void main() {
       add("LCalf", "X", swing * 1.3 * Math.max(0, Math.sin(ph - 1.2)) + 0.12);
       add("RCalf", "X", swing * 1.3 * Math.max(0, Math.sin(ph + Math.PI - 1.2)) + 0.12);
       add("LFoot", "X", swing * 0.4 * s); add("RFoot", "X", -swing * 0.4 * s);
-      add("Spine", "Y", 0.10 * s * swing); add("Spine", "X", st === "run" ? 0.16 : 0.05);
+      add("Spine", "Y", 0.10 * s * swing); add("Spine", "X", 0.05 + 0.11 * gait);
       if (!armed) { add("LUpperArm", "X", swing * 0.7 * s); add("RUpperArm", "X", -swing * 0.7 * s); }
-      out.bob = Math.abs(c2) * (st === "run" ? 0.05 : 0.025);
+      out.bob = Math.abs(c2) * (0.025 + 0.025 * gait);
     } else {
       add("Spine1", "X", 0.015 * Math.sin(t * 1.6));          // breathing
       add("Pelvis", "Z", 0.02 * Math.sin(t * 0.4));             // weight shift
