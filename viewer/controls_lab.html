@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#08090c">
+<title>GRIDFALL — Controls Lab</title>
+<!--
+  GRIDFALL / Scorpion Venom Engine - Controls Lab (M3)
+
+  Offline, self-contained, no network. This page runs the *same* input router
+  logic as src/input/input_router.hpp and proves it against the fixture the C++
+  binary emitted (content/golden/input_routing.json). It also drives the router
+  live from whatever the browser can see: Gamepad API (standard / xr-standard),
+  keyboard + mouse, and real multi-touch Pointer Events - so it is a genuine
+  touchscreen control test on a phone, tablet or Vision Pro, not a mock.
+
+  Sections
+    1. AUTO-CONFIG   detected device -> resolved profile -> coverage
+    2. LIVE          raw axes/buttons and the resulting CommandFrame
+    3. TOUCH         generated layout + floating stick, usable with real thumbs
+    4. XR            gaze + pinch + hand simulation (visionOS indirect input)
+    5. SELF-TEST     replay of the C++ fixture through this JS port
+-->
+<style>
+  :root {
+    --bg: #08090c; --panel: #101218; --line: #22262f; --ink: #d7dbe4; --dim: #7d8494;
+    --accent: #57e0c8; --warn: #ffb454; --bad: #ff5d6c; --good: #6ee787;
+    --pad: env(safe-area-inset-bottom, 0px); --padl: env(safe-area-inset-left, 0px);
+    --padr: env(safe-area-inset-right, 0px); --padt: env(safe-area-inset-top, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+               font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+               overscroll-behavior: none; }
+  body { display: flex; flex-direction: column;
+         padding: calc(8px + var(--padt)) calc(8px + var(--padr)) calc(8px + var(--pad)) calc(8px + var(--padl)); }
+  header { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; padding-bottom: 8px; }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .08em; color: var(--accent); font-weight: 600; }
+  .sub { color: var(--dim); font-size: 12px; }
+  .grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); flex: 1; min-height: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+           min-height: 0; overflow: auto; }
+  .panel h2 { font-size: 11px; letter-spacing: .12em; color: var(--dim); margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  .k { color: var(--dim); }
+  .v { color: var(--ink); text-align: right; }
+  .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 2px 4px; font-size: 12px; border-bottom: 1px solid #171a21; }
+  th { color: var(--dim); font-weight: 500; }
+  .bars { display: grid; gap: 2px; }
+  .bar { display: grid; grid-template-columns: 92px 1fr 44px; gap: 6px; align-items: center; font-size: 12px; }
+  .track { height: 8px; background: #171a21; border-radius: 4px; position: relative; overflow: hidden; }
+  .fill { position: absolute; top: 0; bottom: 0; background: var(--accent); opacity: .75; }
+  .fill.neg { background: var(--warn); }
+  .btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .btn { border: 1px solid var(--line); background: #161a22; color: var(--ink); border-radius: 6px;
+         padding: 6px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+  .btn:active, .btn.on { background: #1d2b2a; border-color: var(--accent); color: var(--accent); }
+  .flags { display: flex; flex-wrap: wrap; gap: 4px; }
+  .flag { border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; font-size: 11px; color: var(--dim); }
+  .flag.on { border-color: var(--accent); color: var(--accent); background: #10201d; }
+  #touchLayer { position: relative; flex: 1; min-height: 320px; border-radius: 8px; overflow: hidden;
+                background: radial-gradient(circle at 50% 40%, #12161f 0%, #08090c 70%);
+                touch-action: none; user-select: none; }
+  #touchLayer .zone { position: absolute; border: 1px dashed #2c3a3a; border-radius: 10px; }
+  #touchLayer .zone.look { border-color: #2a2f3d; }
+  #touchLayer .tb { position: absolute; border: 1px solid #2f4a48; background: #12211f; color: #9fd8cd;
+                    border-radius: 50%; display: flex; align-items: center; justify-content: center;
+                    font-size: 10px; letter-spacing: .04em; text-align: center; pointer-events: none; }
+  #touchLayer .tb.on { background: #1d3a36; border-color: var(--accent); color: #eafffb; }
+  #touchLayer .stickbase { position: absolute; width: 0; height: 0; border-radius: 50%;
+                           border: 2px solid #2f6f66; pointer-events: none; }
+  #touchLayer .stickknob { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+                           border-radius: 50%; background: var(--accent); opacity: .8; pointer-events: none; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .sel { width: 100%; background: #161a22; color: var(--ink); border: 1px solid var(--line);
+         border-radius: 6px; padding: 6px; font: inherit; font-size: 12px; }
+  footer { color: var(--dim); font-size: 11px; padding-top: 6px; }
+  .scroll { overflow: auto; max-height: 240px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .scroll { max-height: 160px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>GRIDFALL · CONTROLS LAB</h1>
+  <span class="sub" id="platform">detecting…</span>
+  <span class="sub" id="activeLine">active device: keyboard + mouse (fallback)</span>
+</header>
+
+<div class="grid">
+  <section class="panel">
+    <h2>1 · AUTO-CONFIG</h2>
+    <div class="row"><span class="k">detected</span><span class="v" id="devName">—</span></div>
+    <div class="row"><span class="k">mapping</span><span class="v" id="devMap">—</span></div>
+    <div class="row"><span class="k">profile</span><span class="v" id="devProfile">—</span></div>
+    <div class="row"><span class="k">scheme</span><span class="v" id="devScheme">—</span></div>
+    <div class="row"><span class="k">coverage</span><span class="v" id="devCoverage">—</span></div>
+    <div class="row"><span class="k">layouts checked</span><span class="v" id="layoutCheck">—</span></div>
+    <div style="margin-top:8px">
+      <select class="sel" id="devicePick" aria-label="simulate a device"></select>
+    </div>
+    <div class="btns" id="simBtns"></div>
+    <div class="scroll" style="margin-top:8px"><table id="bindTable"></table></div>
+  </section>
+
+  <section class="panel">
+    <h2>2 · LIVE COMMAND FRAME</h2>
+    <div class="bars" id="frameBars"></div>
+    <div class="btns" id="frameFlags"></div>
+    <h2 style="margin-top:10px">RAW INPUT</h2>
+    <div class="bars" id="axisBars"></div>
+    <div class="btns" id="buttonBits"></div>
+    <div class="row" style="margin-top:6px"><span class="k">keyboard bits</span><span class="v" id="keyBits">0x0000</span></div>
+  </section>
+
+  <section class="panel" style="display:flex;flex-direction:column">
+    <h2>3 · TOUCH (use two thumbs)</h2>
+    <div id="touchLayer" aria-label="touch control surface"></div>
+    <div class="row" style="margin-top:6px"><span class="k">handedness</span>
+      <span class="v"><button class="btn" id="handBtn">right-handed</button></span></div>
+    <div class="row"><span class="k">layout</span><span class="v" id="touchValid">—</span></div>
+  </section>
+
+  <section class="panel">
+    <h2>4 · XR (eyes + hands)</h2>
+    <div class="row"><span class="k">gaze yaw</span><span class="v" id="gazeYawV">0.00</span></div>
+    <input type="range" id="gazeYaw" min="-3.14" max="3.14" step="0.01" value="0">
+    <div class="row"><span class="k">gaze pitch</span><span class="v" id="gazePitchV">0.00</span></div>
+    <input type="range" id="gazePitch" min="-1.4" max="1.4" step="0.01" value="0">
+    <div class="row"><span class="k">hand x / y / z</span><span class="v" id="handV">0.00 / 0.00 / 0.00</span></div>
+    <input type="range" id="handZ" min="-0.5" max="0.6" step="0.01" value="0">
+    <div class="btns">
+      <button class="btn" id="pinchR">right pinch (fire)</button>
+      <button class="btn" id="pinchL">left pinch (L2)</button>
+      <button class="btn" id="tap2">double tap → swap</button>
+      <button class="btn" id="handLow">lower hand → crouch</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>5 · SELF-TEST vs C++ FIXTURE</h2>
+    <div class="row"><span class="k">fixture</span><span class="v" id="fxFormat">—</span></div>
+    <div class="row"><span class="k">scenarios</span><span class="v" id="fxScen">—</span></div>
+    <div class="row"><span class="k">frames compared</span><span class="v" id="fxFrames">—</span></div>
+    <div class="row"><span class="k">result</span><span class="v" id="fxResult">—</span></div>
+    <div class="scroll" style="margin-top:6px"><table id="fxTable"></table></div>
+  </section>
+</div>
+
+<footer id="footnote">self-contained · no network · same router logic as src/input/input_router.hpp</footer>
+
+<script>window.__GRIDFALL_PROFILES__ = [{"id":"dualsense-edge-playstation-5","name":"DualSense Edge Wireless Controller","kind":"dualsense","scheme":"gamepad","vid":1356,"pid":3570,"bus_mask":0,"name_crc":0,"features":1023,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":1,"index":18,"hat":0,"pivot":0},{"src":1,"index":19,"hat":0,"pivot":0},{"src":1,"index":20,"hat":0,"pivot":0},{"src":1,"index":21,"hat":0,"pivot":0},{"src":1,"index":22,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.16,"deadzone_out":0.11,"look_speed":3.1,"invert_y":false,"priority":6},{"id":"dualsense-playstation-5","name":"DualSense Wireless Controller","kind":"dualsense","scheme":"gamepad","vid":1356,"pid":3302,"bus_mask":0,"name_crc":0,"features":511,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":1,"index":18,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.16,"deadzone_out":0.11,"look_speed":3.1,"invert_y":false,"priority":5},{"id":"dualshock-4","name":"DualShock 4 Wireless Controller","kind":"dualshock","scheme":"gamepad","vid":1356,"pid":2508,"bus_mask":0,"name_crc":0,"features":93,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.16,"deadzone_out":0.11,"look_speed":3.0,"invert_y":false,"priority":4},{"id":"dualshock-4-usb","name":"DualShock 4 [USB]","kind":"dualshock","scheme":"gamepad","vid":1356,"pid":1476,"bus_mask":2,"name_crc":0,"features":93,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.16,"deadzone_out":0.11,"look_speed":3.0,"invert_y":false,"priority":3},{"id":"psvr2-sense","name":"PlayStation VR2 Sense Controller","kind":"spatial","scheme":"gamepad","vid":1356,"pid":3653,"bus_mask":0,"name_crc":0,"features":1055,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":3.4,"invert_y":false,"priority":5},{"id":"xbox-series","name":"Microsoft Xbox Series X|S Controller","kind":"xbox","scheme":"gamepad","vid":1118,"pid":2834,"bus_mask":0,"name_crc":0,"features":31,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":3.0,"invert_y":false,"priority":4},{"id":"xbox-one","name":"Microsoft Xbox One Controller","kind":"xbox","scheme":"gamepad","vid":1118,"pid":2835,"bus_mask":0,"name_crc":0,"features":31,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":3.0,"invert_y":false,"priority":3},{"id":"xbox-elite","name":"Microsoft Xbox Elite Wireless Controller Series 2","kind":"xbox","scheme":"gamepad","vid":1118,"pid":2816,"bus_mask":0,"name_crc":0,"features":543,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":1,"index":18,"hat":0,"pivot":0},{"src":1,"index":19,"hat":0,"pivot":0},{"src":1,"index":20,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":3.0,"invert_y":false,"priority":5},{"id":"xbox-adaptive","name":"Microsoft Xbox Adaptive Controller","kind":"adaptive","scheme":"gamepad","vid":1118,"pid":2826,"bus_mask":0,"name_crc":0,"features":29,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.22,"deadzone_out":0.16,"look_speed":2.4,"invert_y":false,"priority":6},{"id":"switch-pro","name":"Nintendo Switch Pro Controller","kind":"switch","scheme":"gamepad","vid":1406,"pid":8201,"bus_mask":0,"name_crc":0,"features":15,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.2,"deadzone_out":0.14,"look_speed":2.9,"invert_y":false,"priority":4},{"id":"joycon-pair","name":"Joy-Con (L/R) Pair","kind":"switch","scheme":"gamepad","vid":1406,"pid":8198,"bus_mask":0,"name_crc":0,"features":15,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.2,"deadzone_out":0.14,"look_speed":2.8,"invert_y":false,"priority":3},{"id":"steam-deck","name":"Steam Deck Controls","kind":"steamdeck","scheme":"gamepad","vid":10462,"pid":4613,"bus_mask":0,"name_crc":0,"features":25119,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":1,"index":17,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":1,"index":18,"hat":0,"pivot":0},{"src":1,"index":19,"hat":0,"pivot":0},{"src":1,"index":20,"hat":0,"pivot":0},{"src":1,"index":21,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.15,"deadzone_out":0.1,"look_speed":3.2,"invert_y":false,"priority":6},{"id":"generic-standard-gamepad","name":"Standard Gamepad","kind":"gamepad","scheme":"gamepad","vid":0,"pid":0,"bus_mask":0,"name_crc":0,"features":1,"buttons":[{"src":1,"index":0,"hat":0,"pivot":0},{"src":1,"index":1,"hat":0,"pivot":0},{"src":1,"index":2,"hat":0,"pivot":0},{"src":1,"index":3,"hat":0,"pivot":0},{"src":1,"index":4,"hat":0,"pivot":0},{"src":1,"index":5,"hat":0,"pivot":0},{"src":2,"index":4,"hat":0,"pivot":0},{"src":2,"index":5,"hat":0,"pivot":0},{"src":1,"index":10,"hat":0,"pivot":0},{"src":1,"index":11,"hat":0,"pivot":0},{"src":1,"index":8,"hat":0,"pivot":0},{"src":1,"index":9,"hat":0,"pivot":0},{"src":1,"index":16,"hat":0,"pivot":0},{"src":1,"index":12,"hat":0,"pivot":0},{"src":1,"index":13,"hat":0,"pivot":0},{"src":1,"index":14,"hat":0,"pivot":0},{"src":1,"index":15,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.2,"deadzone_out":0.14,"look_speed":2.6,"invert_y":false,"priority":0},{"id":"keyboard-mouse","name":"Keyboard + Mouse","kind":"keyboard_mouse","scheme":"keymouse","vid":0,"pid":0,"bus_mask":0,"name_crc":0,"features":24576,"buttons":[{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":2.6,"invert_y":false,"priority":5},{"id":"touch-handset","name":"Touch (phone / tablet)","kind":"touch","scheme":"touch","vid":0,"pid":0,"bus_mask":0,"name_crc":0,"features":4096,"buttons":[{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.14,"deadzone_out":0.1,"look_speed":2.4,"invert_y":false,"priority":5},{"id":"xr-hands-visionos","name":"Vision Pro Eyes + Hands","kind":"xrhand","scheme":"xr","vid":0,"pid":0,"bus_mask":0,"name_crc":0,"features":3072,"buttons":[{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":2.6,"invert_y":false,"priority":7},{"id":"xr-spatial-controller","name":"Spatial Controller (6DoF, xr-standard)","kind":"spatial","scheme":"xr","vid":0,"pid":0,"bus_mask":0,"name_crc":0,"features":1038,"buttons":[{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0},{"src":0,"index":0,"hat":0,"pivot":0}],"axis_map":[0,1,2,3,4,5,6,7],"deadzone_in":0.18,"deadzone_out":0.12,"look_speed":2.6,"invert_y":false,"priority":6}]; window.__GRIDFALL_ROUTING__ = {"format":"gridfall-input-routing-1","profiles":[{"id":"dualsense-edge-playstation-5","kind":"dualsense","scheme":"gamepad","coverage":1023},{"id":"dualsense-playstation-5","kind":"dualsense","scheme":"gamepad","coverage":1023},{"id":"dualshock-4","kind":"dualshock","scheme":"gamepad","coverage":1023},{"id":"dualshock-4-usb","kind":"dualshock","scheme":"gamepad","coverage":1023},{"id":"psvr2-sense","kind":"spatial","scheme":"gamepad","coverage":1023},{"id":"xbox-series","kind":"xbox","scheme":"gamepad","coverage":1023},{"id":"xbox-one","kind":"xbox","scheme":"gamepad","coverage":1023},{"id":"xbox-elite","kind":"xbox","scheme":"gamepad","coverage":1023},{"id":"xbox-adaptive","kind":"adaptive","scheme":"gamepad","coverage":1023},{"id":"switch-pro","kind":"switch","scheme":"gamepad","coverage":1023},{"id":"joycon-pair","kind":"switch","scheme":"gamepad","coverage":1023},{"id":"steam-deck","kind":"steamdeck","scheme":"gamepad","coverage":1023},{"id":"generic-standard-gamepad","kind":"gamepad","scheme":"gamepad","coverage":1023},{"id":"keyboard-mouse","kind":"keyboard_mouse","scheme":"keymouse","coverage":1023},{"id":"touch-handset","kind":"touch","scheme":"touch","coverage":1023},{"id":"xr-hands-visionos","kind":"xrhand","scheme":"xr","coverage":1023},{"id":"xr-spatial-controller","kind":"spatial","scheme":"xr","coverage":1023}],"scenarios":[{"name":"dualsense-edge-usb","profile":"dualsense-edge-playstation-5","scheme":"gamepad","inputs":[{"raw":{"kind":"pad","buttons":0,"axes":[0.0,-0.9,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":0.7761,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.0,-0.9,0.0,0.0,0.7,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":0.7761,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":1,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.9,0.0,0.0,0.0,0.7,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.7761,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":1,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.9,0.0,0.0,0.5,0.0,0.8],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.7761,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":-0.0085,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":8,"axes":[0.9,0.0,0.0,0.5,0.0,0.8],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.7761,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":-0.0169,"fire":1,"fire_left":0,"swap":1,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":8,"axes":[0.9,0.0,0.0,0.5,0.0,0.8],"gyro":[0.0,0.4,0.0]},"frame":{"move_x":0.7761,"move_z":-0.0,"aim_yaw":0.0067,"aim_pitch":-0.0254,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.9,0.0,0.0,0.5,0.0,0.8],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.7761,"move_z":-0.0,"aim_yaw":0.0067,"aim_pitch":-0.0339,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}}]},{"name":"xbox-series","profile":"xbox-series","scheme":"gamepad","inputs":[{"raw":{"kind":"pad","buttons":0,"axes":[0.0,0.0,0.0,0.0,0.9,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":1,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.0,0.0,0.0,0.0,0.0,0.9],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":2048,"axes":[0.0,0.0,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":1,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.0,0.0,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":1,"mount":0,"interact":0}}]},{"name":"switch-pro","profile":"switch-pro","scheme":"gamepad","inputs":[{"raw":{"kind":"pad","buttons":0,"axes":[0.0,1.0,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-1.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"pad","buttons":256,"axes":[0.0,0.0,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":1,"interact":0}},{"raw":{"kind":"pad","buttons":0,"axes":[0.0,0.0,0.0,0.0,0.0,0.0],"gyro":[0.0,0.0,0.0]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}}]},{"name":"keyboard-mouse","profile":"keyboard-mouse","scheme":"keymouse","inputs":[{"raw":{"kind":"keys","keys":9,"buttons":0,"mouse_dx":0.0,"mouse_dy":0.0},"frame":{"move_x":0.7071,"move_z":0.7071,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"keys","keys":1025,"buttons":0,"mouse_dx":40.0,"mouse_dy":0.0},"frame":{"move_x":0.0,"move_z":1.0,"aim_yaw":-0.088,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":1,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"keys","keys":4352,"buttons":0,"mouse_dx":0.0,"mouse_dy":-25.0},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":-0.088,"aim_pitch":0.055,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":1,"mount":0,"interact":0}},{"raw":{"kind":"keys","keys":16,"buttons":1,"mouse_dx":0.0,"mouse_dy":0.0},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":-0.088,"aim_pitch":0.055,"fire":0,"fire_left":1,"swap":1,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"keys","keys":16,"buttons":2,"mouse_dx":0.0,"mouse_dy":0.0},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":-0.088,"aim_pitch":0.055,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}}]},{"name":"touch-iphone-right","profile":"touch-handset","scheme":"touch","screen":[393.0,852.0],"insets":[0.0,59.0,0.0,34.0],"left_handed":false,"inputs":[{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":700.0,"phase":0}]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":620.0,"phase":1}]},"frame":{"move_x":0.0,"move_z":1.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":620.0,"phase":1},{"id":2,"x":300.0,"y":760.0,"phase":0}]},"frame":{"move_x":0.0,"move_z":1.0,"aim_yaw":0.0,"aim_pitch":0.0,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":620.0,"phase":1},{"id":2,"x":330.0,"y":690.0,"phase":1}]},"frame":{"move_x":0.0,"move_z":1.0,"aim_yaw":-0.084,"aim_pitch":0.196,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":620.0,"phase":2},{"id":2,"x":330.0,"y":690.0,"phase":1}]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":-0.084,"aim_pitch":0.196,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"touch","screen_w":393.0,"screen_h":852.0,"pointers":[{"id":1,"x":90.0,"y":620.0,"phase":2},{"id":2,"x":330.0,"y":690.0,"phase":2}]},"frame":{"move_x":0.0,"move_z":-0.0,"aim_yaw":-0.084,"aim_pitch":0.196,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}}]},{"name":"xr-visionos","profile":"xr-hands-visionos","scheme":"xr","inputs":[{"raw":{"kind":"xr","pinch":0,"pinch_left":0,"pinch_count":0,"gaze_yaw":0.35,"gaze_pitch":-0.12,"hand_x":0.06,"hand_y":0.0,"hand_z":0.05},"frame":{"move_x":0.36,"move_z":0.0,"aim_yaw":0.35,"aim_pitch":-0.12,"fire":0,"fire_left":0,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"xr","pinch":1,"pinch_left":1,"pinch_count":0,"gaze_yaw":0.35,"gaze_pitch":-0.12,"hand_x":0.0,"hand_y":0.0,"hand_z":0.05},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":0.35,"aim_pitch":-0.12,"fire":1,"fire_left":1,"swap":0,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"xr","pinch":0,"pinch_left":0,"pinch_count":0,"gaze_yaw":0.35,"gaze_pitch":-0.12,"hand_x":0.0,"hand_y":-0.32,"hand_z":0.05},"frame":{"move_x":0.0,"move_z":-1.0,"aim_yaw":0.35,"aim_pitch":-0.12,"fire":0,"fire_left":0,"swap":0,"crouch":1,"sprint":0,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"xr","pinch":1,"pinch_left":0,"pinch_count":0,"gaze_yaw":0.35,"gaze_pitch":-0.12,"hand_x":0.0,"hand_y":0.0,"hand_z":0.4},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":0.35,"aim_pitch":-0.12,"fire":1,"fire_left":0,"swap":0,"crouch":0,"sprint":1,"venom":0,"mount":0,"interact":0}},{"raw":{"kind":"xr","pinch":0,"pinch_left":0,"pinch_count":2,"gaze_yaw":0.35,"gaze_pitch":-0.12,"hand_x":0.0,"hand_y":0.0,"hand_z":0.05},"frame":{"move_x":0.0,"move_z":0.0,"aim_yaw":0.35,"aim_pitch":-0.12,"fire":0,"fire_left":0,"swap":1,"crouch":0,"sprint":0,"venom":0,"mount":0,"interact":0}}]}]};</script>
+
+<script>
+"use strict";
+/* =========================================================================
+   0. Small helpers shared by every section
+   ========================================================================= */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => (v < a ? a : (v > b ? b : v));
+const fmt = (v, n = 2) => (Math.abs(v) < 5e-5 ? 0 : v).toFixed(n);
+
+function ieq(a, b) { return String(a).toLowerCase() === String(b).toLowerCase(); }
+function icontains(hay, needle) {
+  if (!hay || !needle) return false;
+  return String(hay).toLowerCase().indexOf(String(needle).toLowerCase()) >= 0;
+}
+function crc16(s) {
+  let crc = 0xFFFF;
+  for (let i = 0; i < s.length; i++) {
+    crc ^= (s.charCodeAt(i) & 0xFF) << 8;
+    for (let b = 0; b < 8; b++) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xFFFF : (crc << 1) & 0xFFFF;
+  }
+  return crc;
+}
+
+/* =========================================================================
+   1. Profile database + resolution  (port of src/input/devices.hpp)
+   ========================================================================= */
+const SEM = ["south","east","west","north","l1","r1","l2","r2","l3","r3","back","start","guide",
+             "dup","ddown","dleft","dright","touchpad","mute","paddle1","paddle2","paddle3","paddle4",
+             "pinch","gaze"];
+const SEMN = SEM.length;
+const ACT = { Fire:1, FireLeft:2, Swap:4, Crouch:8, Sprint:16, Venom:32, Mount:64,
+              Interact:128, Move:256, Look:512 };
+const ALL_ACTIONS = 0x3FF;
+
+const PROFILES = (window.__GRIDFALL_PROFILES__ || []);
+const FIXTURE  = (window.__GRIDFALL_ROUTING__ || null);
+
+function profileCoverage(p) {
+  const has = (s) => { const i = SEM.indexOf(s); return i >= 0 && p.buttons[i] && p.buttons[i].src; };
+  let m = 0;
+  if (p.scheme === "gamepad") {
+    if (has("r2")) m |= ACT.Fire;
+    if (has("l2")) m |= ACT.FireLeft;
+    if (has("north")) m |= ACT.Swap;
+    if (has("west")) m |= ACT.Crouch;
+    if (has("l3")) m |= ACT.Sprint;
+    if (has("r3") || has("l1")) m |= ACT.Venom;
+    if (has("back")) m |= ACT.Mount;
+    if (has("start")) m |= ACT.Interact;
+    m |= ACT.Move | ACT.Look;
+  } else if (p.scheme === "touch") {
+    m = ALL_ACTIONS;
+  } else if (p.scheme === "xr") {
+    m = ALL_ACTIONS;
+  } else {
+    m = ALL_ACTIONS;
+  }
+  return m;
+}
+
+function resolve(desc) {
+  const nameCrc = crc16(desc.name || "");
+  let best = -1, bestScore = -1;
+  for (let i = 0; i < PROFILES.length; i++) {
+    const p = PROFILES[i];
+    const busOk = !p.bus_mask || (desc.bus && ((p.bus_mask >> desc.bus) & 1));
+    let score = -1;
+    if (desc.vid && p.vid && desc.vid === p.vid && desc.pid === p.pid && busOk) score = 100;
+    else if (desc.vid && p.vid && desc.vid === p.vid && desc.pid === p.pid) score = 85;
+    else if (desc.vid && p.vid && desc.vid === p.vid && !p.pid) score = 70;
+    else if (p.name_crc && p.name_crc === nameCrc) score = 55;
+    else if (!desc.vid && p.name && desc.name && ieq(p.name, desc.name)) score = 52;
+    else if (p.name && desc.name && icontains(desc.name, p.name)) score = 40;
+    else if (desc.standard_mapping && p.kind === "gamepad") score = 20;
+    else if (desc.xr_standard_mapping && p.scheme === "xr") score = 25;
+    else if (desc.hinted_kind && p.kind === desc.hinted_kind && !p.vid && !p.name_crc) score = 30;
+    if (score < 0) continue;
+    score += p.priority || 0;
+    if (score > bestScore) { bestScore = score; best = i; }
+  }
+  if (best >= 0) return PROFILES[best];
+  return PROFILES.find((p) => p.id === "generic-standard-gamepad") || PROFILES[0] || null;
+}
+
+/* =========================================================================
+   2. Touch layout  (port of src/input/touch.hpp)
+   ========================================================================= */
+const TB = ["Fire","FireLeft","Swap","Crouch","Sprint","Venom","Mount","Interact"];
+const TB_LABEL = { Fire:"FIRE", FireLeft:"FIRE L", Swap:"SWAP", Crouch:"CROUCH",
+                   Sprint:"SPRINT", Venom:"VENOM", Mount:"MOUNT", Interact:"USE" };
+
+function rect(x, y, w, h) { return { x, y, w, h }; }
+function contains(r, px, py) { return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h; }
+function overlaps(a, b) {
+  return !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+}
+
+function makeTouchLayout(w, h, insets, leftHanded, minTarget = 44, scale = 1) {
+  const L = { screen_w: w, screen_h: h, insets, left_handed: !!leftHanded,
+              min_target_px: minTarget > 0 ? minTarget : 44, button: [], stick_radius_px: 0 };
+  const edge = 24 * scale;
+  const x0 = insets.left + edge, y0 = insets.top + edge;
+  const x1 = w - insets.right - edge, y1 = h - insets.bottom - edge;
+  const W = Math.max(1, x1 - x0), H = Math.max(1, y1 - y0);
+  const zoneW = W * 0.38, zoneH = H * 0.62;
+  if (!leftHanded) {
+    L.stick_zone = rect(x0, y1 - zoneH, zoneW, zoneH);
+    L.look_zone = rect(x0 + zoneW, y0, W - zoneW, H);
+  } else {
+    L.stick_zone = rect(x1 - zoneW, y1 - zoneH, zoneW, zoneH);
+    L.look_zone = rect(x0, y0, W - zoneW, H);
+  }
+  L.stick_radius_px = zoneW * 0.34;
+
+  const m = L.min_target_px;
+  let k = 1.55, gap = 12 * scale;
+  const mid = m * 1.15, sml = m;
+  const availW = W - zoneW;
+  let big = m * k;
+  if (big + mid + sml + 2 * gap > availW) { k = 1.35; gap = 10 * scale; big = m * k; }
+  if (big + mid + sml + 2 * gap > availW) { k = 1.15; gap = 8 * scale; big = m * k; }
+  if (big + mid + sml + 2 * gap > availW) { k = 1.00; gap = 6 * scale; big = m * k; }
+  const need = big + mid + sml + 2 * gap;
+  const bx0 = leftHanded ? x0 : (x1 - need);
+
+  const col = [big + gap + mid + gap, big + gap, 0];
+  const cw = [sml, mid, big];
+  const ch = [sml, mid, big];
+  const row = col;
+  const place = (name, c, r) => {
+    const ox = leftHanded ? col[c] : (need - col[c] - cw[c]);
+    const oy = y1 - row[r] - ch[r];
+    L.button[TB.indexOf(name)] = rect(bx0 + ox, oy, cw[c], ch[r]);
+  };
+  place("Fire", 2, 2); place("FireLeft", 1, 2); place("Swap", 2, 1); place("Crouch", 1, 1);
+  place("Sprint", 0, 2); place("Venom", 0, 1); place("Mount", 1, 0); place("Interact", 0, 0);
+  for (const b of L.button) {
+    if (b.x < x0) b.x = x0;
+    if (b.y < y0) b.y = y0;
+    if (b.x + b.w > x1) b.x = x1 - b.w;
+    if (b.y + b.h > y1) b.y = y1 - b.h;
+  }
+  return L;
+}
+
+function layoutValid(L) {
+  const edge = 24;
+  const x0 = L.insets.left + edge, y0 = L.insets.top + edge;
+  const x1 = L.screen_w - L.insets.right - edge, y1 = L.screen_h - L.insets.bottom - edge;
+  for (let i = 0; i < L.button.length; i++) {
+    const b = L.button[i];
+    if (b.w < L.min_target_px - 0.5 || b.h < L.min_target_px - 0.5) return "target below HIG minimum";
+    if (b.x < x0 - 0.5 || b.y < y0 - 0.5 || b.x + b.w > x1 + 0.5 || b.y + b.h > y1 + 0.5)
+      return "button outside the safe area";
+    for (let j = i + 1; j < L.button.length; j++) if (overlaps(b, L.button[j])) return "buttons overlap";
+    if (overlaps(b, L.stick_zone)) return "button inside the movement zone";
+  }
+  if (L.stick_zone.w <= 0 || L.stick_zone.h <= 0) return "empty movement zone";
+  if (overlaps(L.stick_zone, L.look_zone)) return "movement and look zones overlap";
+  return "ok";
+}
+
+/* =========================================================================
+   3. Stick + look maths  (port of src/input/touch.hpp)
+   ========================================================================= */
+function stickBegin(s, c, px, py, id) {
+  s.origin_x = px; s.origin_y = py; s.x = 0; s.y = 0;
+  s.active = 1; s.engaged = 0; s.pointer_id = id;
+}
+function stickEnd(s) { s.active = 0; s.engaged = 0; s.x = 0; s.y = 0; s.pointer_id = 0xFFFFFFFF; }
+function stickMove(s, c, px, py, id) {
+  if (!s.active || id !== s.pointer_id) return false;
+  const dx = px - s.origin_x, dy = py - s.origin_y;
+  const m = Math.sqrt(dx * dx + dy * dy);
+  const r = c.radius_px > 1 ? c.radius_px : 1;
+  const norm = m / r;
+  if (!s.engaged && norm > c.dead_in) s.engaged = 1;
+  if (s.engaged && norm < c.dead_out) s.engaged = 0;
+  if (!s.engaged || m < 1e-4) { s.x = 0; s.y = 0; return true; }
+  const zero = s.engaged ? c.dead_out : c.dead_in;
+  let t = (norm - zero) / (1 - zero);
+  t = clamp(t, 0, 1);
+  t = (c.curve >= 1.9 && c.curve <= 2.1) ? t * t : Math.pow(t, c.curve > 0.1 ? c.curve : 1);
+  s.x = (dx / m) * t;
+  s.y = (dy / m) * t;
+  return true;
+}
+function stickAxis(p, ax, ay) {
+  let x = clamp(ax, -1, 1), y = clamp(ay, -1, 1);
+  const m = Math.sqrt(x * x + y * y);
+  if (m < p.deadzone_in) return [0, 0];
+  let t = (m - p.deadzone_in) / (1 - p.deadzone_in);
+  t = clamp(t, 0, 1);
+  t = t * t;
+  return [(x / m) * t, (y / m) * t];
+}
+
+/* =========================================================================
+   4. Input router  (port of src/input/input_router.hpp)
+   ========================================================================= */
+const KEY = { W:1, A:2, S:4, D:8, Q:16, E:32, R:64, F:128, Space:256, Ctrl:512, Shift:1024,
+              Alt:2048, V:4096, Tab:8192, Esc:16384, G:32768 };
+
+class InputRouter {
+  constructor(profile) {
+    this.cfg = { fire_press: 0.35, fire_release: 0.25, mouse_sens: 0.0022, gyro_gain: 1.0,
+                 gyro_dead: 0.03, touch_look_sens: 0.0028, xr_move_scale: 6.0,
+                 xr_move_dead: 0.012, gyro_aim: true };
+    this.layout = null;
+    this.configure(profile);
+  }
+  configure(p) {
+    this.prof = p;
+    this.release_all();
+    this.stick_cfg = { radius_px: 72, dead_in: p.deadzone_in, dead_out: p.deadzone_out, curve: 2.0 };
+    this.look_cfg = { sensitivity: p.scheme === "touch" ? this.cfg.touch_look_sens : this.cfg.mouse_sens,
+                      max_pitch: 1.40 };
+    this.yaw = 0; this.pitch = 0;
+  }
+  release_all() {
+    this.prev_buttons = 0; this.cur_buttons = 0; this.prev_keys = 0;
+    this.frame = blankFrame();
+    this.stick = { active: 0, engaged: 0, x: 0, y: 0, origin_x: 0, origin_y: 0, pointer_id: 0xFFFFFFFF };
+    this.look = { active: 0, pointer_id: 0xFFFFFFFF, last_x: 0, last_y: 0, acc_x: 0, acc_y: 0 };
+    this.touch_latch = new Array(8).fill(0);
+    this.touch_owner = new Array(8).fill(0xFF);
+    this.prev_swap = false; this.prev_mount = false; this.prev_interact = false;
+    this.pinch_ticks = 0; this.prev_pinch = 0;
+    this.fire_l = 0; this.fire_r = 0;
+  }
+  set_layout(L) { this.layout = L; }
+  held(sem) {
+    const i = SEM.indexOf(sem), b = this.prof.buttons[i];
+    if (!b || b.src !== 1) return false;
+    return (((this.cur_buttons | this.prev_buttons) >> b.index) & 1) !== 0;
+  }
+  edge(sem) {
+    const i = SEM.indexOf(sem), b = this.prof.buttons[i];
+    if (!b || b.src !== 1) return false;
+    const bit = 1 << b.index;
+    return (this.cur_buttons & bit) !== 0 && (this.prev_buttons & bit) === 0;
+  }
+  axis_value(sem, raw) {
+    const i = SEM.indexOf(sem), b = this.prof.buttons[i];
+    if (!b) return 0;
+    if (b.src === 2) {
+      const a = this.prof.axis_map[b.index] !== undefined ? this.prof.axis_map[b.index] : 0;
+      const v = raw.axes[a] || 0;
+      return clamp(v, 0, 1);
+    }
+    if (b.src === 1) return ((this.cur_buttons >> b.index) & 1) ? 1 : 0;
+    return 0;
+  }
+  // dright: + = look right (screen space); yaw is right-handed about +Y, so
+  // looking right lowers it - the same minus as InputRouter::add_look
+  addLook(dright, dpitch) {
+    this.yaw -= dright; this.pitch += dpitch;
+    if (this.yaw > Math.PI) this.yaw -= 2 * Math.PI;
+    if (this.yaw < -Math.PI) this.yaw += 2 * Math.PI;
+    const mp = this.look_cfg.max_pitch;
+    this.pitch = clamp(this.pitch, -mp, mp);
+  }
+  poll(raw, dt) {
+    dt = clamp(dt || 0, 0, 0.1);
+    const f = blankFrame();
+    this.frame = f;
+    if (!this.prof) return f;
+    this.cur_buttons = raw.buttons | 0;
+    switch (this.prof.scheme) {
+      case "keymouse": this.poll_keys(raw); break;
+      case "touch": this.poll_touch(raw); break;
+      case "xr": this.poll_xr(raw, dt); break;
+      default: this.poll_pad(raw, dt); break;
+    }
+    this.frame.aim_yaw = this.yaw;
+    this.frame.aim_pitch = this.pitch;
+    this.prev_buttons = this.cur_buttons;
+    return this.frame;
+  }
+  readActions(raw) {
+    this.cur_buttons = raw.buttons | 0;
+    const r2 = this.axis_value("r2", raw), l2 = this.axis_value("l2", raw);
+    const ti = this.cfg.fire_press, to = this.cfg.fire_release;
+    this.fire_r = this.fire_r > 0 ? (r2 > to ? 1 : 0) : (r2 > ti ? 1 : 0);
+    this.fire_l = this.fire_l > 0 ? (l2 > to ? 1 : 0) : (l2 > ti ? 1 : 0);
+    this.frame.fire = this.fire_r > 0 ? 1 : 0;
+    this.frame.fire_left = this.fire_l > 0 ? 1 : 0;
+    this.frame.swap = this.edge("north") ? 1 : 0;
+    this.frame.crouch = this.held("west") ? 1 : 0;
+    this.frame.sprint = this.held("l3") ? 1 : 0;
+    this.frame.venom = (this.held("r3") || this.held("l1")) ? 1 : 0;
+    this.frame.mount = this.edge("back") ? 1 : 0;
+    this.frame.interact = this.edge("start") ? 1 : 0;
+  }
+  poll_pad(raw, dt) {
+    this.readActions(raw);
+    const p = this.prof;
+    const [mx, my] = stickAxis(p, raw.axes[p.axis_map[0]] || 0, raw.axes[p.axis_map[1]] || 0);
+    this.frame.move_x = mx; this.frame.move_z = -my;
+    const [lx, ly] = stickAxis(p, raw.axes[p.axis_map[2]] || 0, raw.axes[p.axis_map[3]] || 0);
+    let dp = -ly * p.look_speed * dt;
+    if (p.invert_y) dp = -dp;
+    this.addLook(lx * p.look_speed * dt, dp);
+    if (this.cfg.gyro_aim && (p.features & 4) && raw.gyro) {
+      let gy = raw.gyro[1] || 0, gx = raw.gyro[0] || 0;
+      if (Math.abs(gy) < this.cfg.gyro_dead) gy = 0;
+      if (Math.abs(gx) < this.cfg.gyro_dead) gx = 0;
+      this.addLook(-gy * this.cfg.gyro_gain * dt,
+                   gx * this.cfg.gyro_gain * dt * (p.invert_y ? -1 : 1));   // +gx = nose up = look up
+    }
+  }
+  poll_keys(raw) {
+    const k = raw.keys | 0;
+    let mx = ((k & KEY.D) ? 1 : 0) - ((k & KEY.A) ? 1 : 0);
+    let mz = ((k & KEY.W) ? 1 : 0) - ((k & KEY.S) ? 1 : 0);
+    const mag = Math.sqrt(mx * mx + mz * mz);
+    if (mag > 1) { mx /= mag; mz /= mag; }
+    this.frame.move_x = mx; this.frame.move_z = mz;
+    this.addLook((raw.mouse_dx || 0) * this.cfg.mouse_sens, -(raw.mouse_dy || 0) * this.cfg.mouse_sens);
+    const mb = raw.buttons | 0;                       // bit 0 left mouse, bit 1 right mouse
+    this.frame.fire = ((k & KEY.Space) || (mb & 2)) ? 1 : 0;
+    this.frame.fire_left = ((k & KEY.Ctrl) || (mb & 1)) ? 1 : 0;
+    this.frame.sprint = (k & KEY.Shift) ? 1 : 0;
+    this.frame.crouch = (k & KEY.Alt) ? 1 : 0;
+    this.frame.venom = (k & KEY.V) ? 1 : 0;
+    const e = k & ~this.prev_keys;
+    this.frame.swap = (e & KEY.Q) ? 1 : 0;
+    this.frame.mount = (e & KEY.F) ? 1 : 0;
+    this.frame.interact = (e & KEY.E) ? 1 : 0;
+    this.prev_keys = k;
+  }
+  poll_touch(raw) {
+    if (!this.layout || this.layout.screen_w !== raw.screen_w || this.layout.screen_h !== raw.screen_h) {
+      const ins = this.layout ? this.layout.insets : { left: 0, top: 0, right: 0, bottom: 0 };
+      const lh = this.layout ? this.layout.left_handed : false;
+      this.layout = makeTouchLayout(raw.screen_w, raw.screen_h, ins, lh);
+      stickEnd(this.stick); { const l = this.look; l.active = 0; l.acc_x = 0; l.acc_y = 0; }
+    }
+    this.stick_cfg.radius_px = this.layout.stick_radius_px;
+    const ptrs = raw.pointers || [];
+    for (const p of ptrs) {
+      if (p.phase === 2) {
+        if (this.stick.active && p.id === this.stick.pointer_id) stickEnd(this.stick);
+        if (this.look.active && p.id === this.look.pointer_id) this.look.active = 0;
+        for (let b = 0; b < 8; b++) {
+          if (this.touch_owner[b] === 0xFF) continue;
+          if ((p.id & 0xFF) === this.touch_owner[b]) { this.touch_latch[b] = 0; this.touch_owner[b] = 0xFF; }
+        }
+        continue;
+      }
+      if (p.phase === 0) {
+        let hit = false;
+        for (let b = 0; b < 8; b++) {
+          if (contains(this.layout.button[b], p.x, p.y)) {
+            this.touch_latch[b] = 1; this.touch_owner[b] = p.id & 0xFF; hit = true; break;
+          }
+        }
+        if (hit) continue;
+        if (contains(this.layout.stick_zone, p.x, p.y) && !this.stick.active) {
+          stickBegin(this.stick, this.stick_cfg, p.x, p.y, p.id); continue;
+        }
+        if (contains(this.layout.look_zone, p.x, p.y) && !this.look.active) {
+          this.look.active = 1; this.look.pointer_id = p.id;
+          this.look.last_x = p.x; this.look.last_y = p.y; this.look.acc_x = 0; this.look.acc_y = 0;
+          continue;
+        }
+      } else {
+        stickMove(this.stick, this.stick_cfg, p.x, p.y, p.id);
+        if (this.look.active && p.id === this.look.pointer_id) {
+          this.look.acc_x += p.x - this.look.last_x;
+          this.look.acc_y += p.y - this.look.last_y;
+          this.look.last_x = p.x; this.look.last_y = p.y;
+        }
+      }
+    }
+    this.frame.move_x = this.stick.x;
+    this.frame.move_z = -this.stick.y;
+    const dy = this.look.acc_x * this.look_cfg.sensitivity;
+    const dp = -this.look.acc_y * this.look_cfg.sensitivity;
+    this.look.acc_x = 0; this.look.acc_y = 0;
+    this.addLook(dy, dp);
+
+    const on = (name) => this.touch_latch[TB.indexOf(name)] !== 0;
+    this.frame.fire = on("Fire") ? 1 : 0;
+    this.frame.fire_left = on("FireLeft") ? 1 : 0;
+    this.frame.crouch = on("Crouch") ? 1 : 0;
+    this.frame.sprint = on("Sprint") ? 1 : 0;
+    this.frame.venom = on("Venom") ? 1 : 0;
+    this.frame.swap = (on("Swap") && !this.prev_swap) ? 1 : 0;
+    this.frame.mount = (on("Mount") && !this.prev_mount) ? 1 : 0;
+    this.frame.interact = (on("Interact") && !this.prev_interact) ? 1 : 0;
+    this.prev_swap = on("Swap"); this.prev_mount = on("Mount"); this.prev_interact = on("Interact");
+  }
+  poll_xr(raw, dt) {
+    this.yaw = raw.gaze_yaw || 0;
+    this.pitch = clamp(raw.gaze_pitch || 0, -this.look_cfg.max_pitch, this.look_cfg.max_pitch);
+    let hx = raw.hand_x || 0, hy = raw.hand_y || 0;
+    if (Math.abs(hx) < this.cfg.xr_move_dead) hx = 0;
+    if (Math.abs(hy) < this.cfg.xr_move_dead) hy = 0;
+    // C++ calls apply_move(clamp1(hx*s), -clamp1(hy*s)) and apply_move writes
+    // move_z = -y, so the two negations cancel: a lowered hand walks backwards.
+    this.frame.move_x = clamp(hx * this.cfg.xr_move_scale, -1, 1);
+    this.frame.move_z = clamp(hy * this.cfg.xr_move_scale, -1, 1);
+    this.frame.fire = raw.pinch ? 1 : 0;
+    this.frame.fire_left = raw.pinch_left ? 1 : 0;
+    if (raw.pinch) this.pinch_ticks += Math.trunc(dt * 60) + 1; else this.pinch_ticks = 0;
+    const taps = raw.pinch_count || 0;
+    this.frame.swap = taps === 2 ? 1 : 0;
+    this.frame.interact = taps === 3 ? 1 : 0;
+    this.frame.mount = (raw.pinch && (raw.hand_z || 0) > 0.25 && (raw.hand_y || 0) > 0.10) ? 1 : 0;
+    this.frame.crouch = (raw.hand_y || 0) < -0.25 ? 1 : 0;
+    this.frame.sprint = (!this.frame.crouch && (raw.hand_z || 0) > 0.30) ? 1 : 0;
+    this.frame.venom = this.pinch_ticks > 36 ? 1 : 0;
+    this.prev_pinch = raw.pinch ? 1 : 0;
+  }
+}
+
+function blankFrame() {
+  return { move_x:0, move_z:0, aim_yaw:0, aim_pitch:0, fire:0, fire_left:0, swap:0,
+           crouch:0, sprint:0, venom:0, mount:0, interact:0 };
+}
+
+/* =========================================================================
+   5. Self-test: replay the C++ fixture through this port
+   ========================================================================= */
+function runSelfTest() {
+  const out = { scenarios: 0, frames: 0, failed: 0, details: [] };
+  if (!FIXTURE || !FIXTURE.scenarios) return out;
+  for (const sc of FIXTURE.scenarios) {
+    const prof = PROFILES.find((p) => p.id === sc.profile);
+    const row = { name: sc.name, frames: 0, bad: 0, first: null };
+    if (!prof) { row.bad = 1; row.first = "profile missing"; out.details.push(row); out.failed++; continue; }
+    const r = new InputRouter(prof);
+    if (prof.scheme === "touch") {
+      const ins = { left: sc.insets[0], top: sc.insets[1], right: sc.insets[2], bottom: sc.insets[3] };
+      r.set_layout(makeTouchLayout(sc.screen[0], sc.screen[1], ins, sc.left_handed));
+    }
+    for (const step of sc.inputs) {
+      const got = r.poll(step.raw, 1 / 60);
+      const want = step.frame;
+      row.frames++;
+      out.frames++;
+      let bad = null;
+      for (const k of Object.keys(want)) {
+        const diff = Math.abs((got[k] || 0) - (want[k] || 0));
+        if (diff > 2e-3) { bad = `${k}: got ${fmt(got[k], 4)} want ${fmt(want[k], 4)}`; break; }
+      }
+      if (bad) { row.bad++; out.failed++; if (!row.first) row.first = bad; }
+    }
+    out.scenarios++;
+    out.details.push(row);
+  }
+  return out;
+}
+
+/* =========================================================================
+   6. UI
+   ========================================================================= */
+const state = {
+  activeDevice: "keyboard",      // keyboard | pad | touch | xr | sim
+  router: null,
+  profile: null,
+  lastPadId: null,
+  simProfileId: null,
+  touchRouter: null,
+  xrRouter: null,
+  keys: 0,
+  mouseDx: 0, mouseDy: 0,
+  pinchR: false, pinchL: false, taps: 0, handY: 0, handZ: 0,
+  gazeYaw: 0, gazePitch: 0,
+  leftHanded: false,
+};
+
+function platformOf() {
+  const ua = navigator.userAgent || "";
+  const touch = (navigator.maxTouchPoints || 0) > 0;
+  if (/iPhone|iPad|iPod/.test(ua)) return touch ? "iOS (Safari/WebKit)" : "iOS";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh/.test(ua)) return touch ? "visionOS / iPadOS" : "macOS";
+  if (/Windows/.test(ua)) return "Windows";
+  if (/Linux/.test(ua)) return "Linux";
+  return "web";
+}
+
+function padName(p) {
+  const m = /Vendor:\s*([0-9a-f]{4})\s*Product:\s*([0-9a-f]{4})/i.exec(p.id || "");
+  return { vid: m ? parseInt(m[1], 16) : 0, pid: m ? parseInt(m[2], 16) : 0 };
+}
+
+function descriptorFromPad(p) {
+  const ids = padName(p);
+  const d = { vid: ids.vid, pid: ids.pid, bus: /bluetooth/i.test(p.id) ? 2 : (p.id ? 1 : 0),
+              name: p.id || "", standard_mapping: p.mapping === "standard",
+              xr_standard_mapping: p.mapping === "xr-standard" };
+  return d;
+}
+
+function rawFromPad(p) {
+  const raw = { kind: "pad", buttons: 0, axes: [0,0,0,0,0,0], gyro: [0,0,0] };
+  for (let i = 0; i < Math.min(4, p.axes.length); i++) raw.axes[i] = p.axes[i];
+  // standard mapping exposes triggers as analog buttons 6/7 - move them to axes 4/5
+  if (p.buttons.length >= 8) {
+    raw.axes[4] = p.buttons[6] ? p.buttons[6].value : 0;
+    raw.axes[5] = p.buttons[7] ? p.buttons[7].value : 0;
+  }
+  for (let i = 0; i < p.buttons.length && i < 24; i++)
+    if (p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5)) raw.buttons |= (1 << i);
+  return raw;
+}
+
+function ensureRouter(profile) {
+  if (!state.router || state.profile !== profile) {
+    state.router = new InputRouter(profile);
+    state.profile = profile;
+  }
+  return state.router;
+}
+
+function setProfileUI(profile) {
+  $("devProfile").textContent = profile ? profile.id : "—";
+  $("devScheme").textContent = profile ? profile.scheme : "—";
+  const cov = profile ? profileCoverage(profile) : 0;
+  $("devCoverage").textContent = `${cov.toString(16).toUpperCase().padStart(3, "0")} / 3FF ` + (cov === ALL_ACTIONS ? "✓ all actions" : "incomplete");
+  $("devCoverage").className = "v " + (cov === ALL_ACTIONS ? "good" : "bad");
+  // bindings table
+  const t = $("bindTable");
+  t.innerHTML = "<tr><th>action</th><th>semantic</th><th>physical</th></tr>";
+  const rows = [["fire","r2"],["fire L","l2"],["swap","north"],["crouch","west"],["sprint","l3"],
+                ["venom","r3"],["mount","back"],["interact","start"]];
+  for (const [label, s] of rows) {
+    const i = SEM.indexOf(s);
+    const b = profile && profile.buttons[i];
+    const phys = !b || !b.src ? "—" : (b.src === 1 ? "b" + b.index : (b.src === 2 ? "a" + b.index : "hat"));
+    t.innerHTML += `<tr><td>${label}</td><td class="k">${s}</td><td>${phys}</td></tr>`;
+  }
+}
+
+function renderFrame(f) {
+  const bars = [
+    ["move_x", f.move_x], ["move_z", f.move_z], ["aim_yaw", f.aim_yaw], ["aim_pitch", f.aim_pitch]
+  ];
+  $("frameBars").innerHTML = bars.map(([k, v]) => {
+    const pct = clamp(Math.abs(v) * 100, 0, 100);
+    const left = v >= 0 ? 50 : 50 - pct / 2;
+    const w = pct / 2;
+    return `<div class="bar"><span class="k">${k}</span>
+      <div class="track"><div class="fill ${v < 0 ? "neg" : ""}" style="left:${left}%;width:${w}%"></div></div>
+      <span class="v">${fmt(v)}</span></div>`;
+  }).join("");
+  const flags = ["fire","fire_left","swap","crouch","sprint","venom","mount","interact"];
+  $("frameFlags").innerHTML = flags.map((k) =>
+    `<span class="flag ${f[k] ? "on" : ""}">${k}</span>`).join("");
+}
+
+function renderRaw(raw) {
+  const axes = raw.axes || [];
+  $("axisBars").innerHTML = axes.slice(0, 6).map((v, i) => {
+    const pct = clamp(Math.abs(v) * 100, 0, 100);
+    return `<div class="bar"><span class="k">axis ${i}</span>
+      <div class="track"><div class="fill ${v < 0 ? "neg" : ""}" style="left:${v >= 0 ? 50 : 50 - pct / 2}%;width:${pct / 2}%"></div></div>
+      <span class="v">${fmt(v)}</span></div>`;
+  }).join("");
+  const bits = raw.buttons || 0;
+  let html = "";
+  for (let i = 0; i < 20; i++)
+    html += `<span class="flag ${(bits >> i) & 1 ? "on" : ""}">b${i}</span>`;
+  $("buttonBits").innerHTML = html;
+  $("keyBits").textContent = "0x" + ((raw.keys || 0).toString(16).toUpperCase().padStart(4, "0"));
+}
+
+/* ---- touch surface ------------------------------------------------------ */
+const touchState = { raf: null, pointers: [] };
+
+function buildTouchLayer() {
+  const layer = $("touchLayer");
+  const w = layer.clientWidth || 360, h = layer.clientHeight || 320;
+  const ins = { left: 0, top: 0, right: 0, bottom: 0 };
+  const L = makeTouchLayout(w, h, ins, state.leftHanded, 44, 1);
+  if (!state.touchRouter) state.touchRouter = new InputRouter(PROFILES.find((p) => p.id === "touch-handset"));
+  state.touchRouter.set_layout(L);
+  state.touchLayout = L;
+
+  layer.innerHTML = "";
+  const zone = document.createElement("div");
+  zone.className = "zone"; zone.style.left = L.stick_zone.x + "px"; zone.style.top = L.stick_zone.y + "px";
+  zone.style.width = L.stick_zone.w + "px"; zone.style.height = L.stick_zone.h + "px";
+  layer.appendChild(zone);
+  const look = document.createElement("div");
+  look.className = "zone look"; look.style.left = L.look_zone.x + "px"; look.style.top = L.look_zone.y + "px";
+  look.style.width = L.look_zone.w + "px"; look.style.height = L.look_zone.h + "px";
+  layer.appendChild(look);
+  for (let i = 0; i < L.button.length; i++) {
+    const b = L.button[i];
+    const el = document.createElement("div");
+    el.className = "tb"; el.dataset.idx = String(i);
+    el.style.left = b.x + "px"; el.style.top = b.y + "px";
+    el.style.width = b.w + "px"; el.style.height = b.h + "px";
+    el.textContent = TB_LABEL[TB[i]] || TB[i];
+    layer.appendChild(el);
+  }
+  const why = layoutValid(L);
+  $("touchValid").textContent = why === "ok" ? "valid · all targets ≥ 44 px" : why;
+  $("touchValid").className = "v " + (why === "ok" ? "good" : "bad");
+}
+
+function pointerToLayer(e) {
+  const r = $("touchLayer").getBoundingClientRect();
+  return [e.clientX - r.left, e.clientY - r.top];
+}
+
+function paintTouch() {
+  const L = state.touchLayout;
+  if (!L) return;
+  const layer = $("touchLayer");
+  // stick visuals
+  let base = layer.querySelector(".stickbase");
+  let knob = layer.querySelector(".stickknob");
+  const st = state.touchRouter.stick;
+  if (st.active) {
+    if (!base) { base = document.createElement("div"); base.className = "stickbase"; layer.appendChild(base); }
+    if (!knob) { knob = document.createElement("div"); knob.className = "stickknob"; layer.appendChild(knob); }
+    const d = L.stick_radius_px * 2;
+    base.style.left = (st.origin_x - L.stick_radius_px) + "px";
+    base.style.top = (st.origin_y - L.stick_radius_px) + "px";
+    base.style.width = d + "px"; base.style.height = d + "px";
+    knob.style.left = (st.origin_x + st.x * L.stick_radius_px) + "px";
+    knob.style.top = (st.origin_y + st.y * L.stick_radius_px) + "px";
+  } else {
+    if (base) base.remove();
+    if (knob) knob.remove();
+  }
+  const want = state.touchRouter.touch_latch;
+  layer.querySelectorAll(".tb").forEach((el) => {
+    el.classList.toggle("on", !!want[Number(el.dataset.idx)]);
+  });
+}
+
+function touchPoll() {
+  if (!state.touchRouter || !state.touchLayout) return;
+  const raw = { kind: "touch", screen_w: state.touchLayout.screen_w, screen_h: state.touchLayout.screen_h,
+                pointers: touchState.pointers.slice() };
+  const f = state.touchRouter.poll(raw, 1 / 60);
+  if (state.activeDevice === "touch") {
+    renderFrame(f); renderRaw({ axes: [], buttons: 0, keys: 0 });
+    $("activeLine").textContent = "active device: touchscreen (" + (state.leftHanded ? "left" : "right") + "-handed)";
+  }
+  paintTouch();
+  // a pointer that has been delivered as "down" becomes "move" next frame
+  for (const p of touchState.pointers) if (p.phase === 0) p.phase = 1;
+}
+
+function startTouchLoop() {
+  const layer = $("touchLayer");
+  const add = (e) => {
+    const [x, y] = pointerToLayer(e);
+    state.activeDevice = "touch";
+    touchState.pointers = touchState.pointers.filter((p) => p.id !== e.pointerId);
+    touchState.pointers.push({ id: e.pointerId, x, y, phase: 0 });
+    layer.setPointerCapture && layer.setPointerCapture(e.pointerId);
+  };
+  const move = (e) => {
+    const [x, y] = pointerToLayer(e);
+    const p = touchState.pointers.find((q) => q.id === e.pointerId);
+    if (!p) return;
+    p.x = x; p.y = y;
+    if (p.phase === 0) p.phase = 1;
+  };
+  const up = (e) => {
+    const p = touchState.pointers.find((q) => q.id === e.pointerId);
+    if (p) { p.phase = 2; }
+    // deliver the release, then drop the pointer next frame
+    setTimeout(() => { touchState.pointers = touchState.pointers.filter((q) => q.id !== e.pointerId); }, 40);
+  };
+  layer.addEventListener("pointerdown", add);
+  layer.addEventListener("pointermove", move);
+  layer.addEventListener("pointerup", up);
+  layer.addEventListener("pointercancel", up);
+  layer.addEventListener("lostpointercapture", up);
+  layer.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+/* ---- main loop ---------------------------------------------------------- */
+let lastT = 0;
+function frameLoop(t) {
+  const dt = lastT ? clamp((t - lastT) / 1000, 0, 0.1) : 1 / 60;
+  lastT = t;
+
+  if (state.activeDevice === "pad") {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const pad = Array.from(pads).find((p) => p && p.connected);
+    if (pad) {
+      const desc = descriptorFromPad(pad);
+      const prof = resolve(desc);
+      const r = ensureRouter(prof);
+      $("devName").textContent = pad.id;
+      $("devMap").textContent = pad.mapping || "(raw HID)";
+      setProfileUI(prof);
+      const raw = rawFromPad(pad);
+      const f = r.poll(raw, dt);
+      renderFrame(f); renderRaw(raw);
+      $("activeLine").textContent = `active device: ${prof.id} · ${pad.mapping || "unmapped"}`;
+    }
+  } else if (state.activeDevice === "touch") {
+    touchPoll();
+  } else if (state.activeDevice === "xr") {
+    if (!state.xrRouter) state.xrRouter = new InputRouter(PROFILES.find((p) => p.id === "xr-hands-visionos"));
+    const raw = { kind: "xr", gaze_yaw: state.gazeYaw, gaze_pitch: state.gazePitch,
+                  hand_x: 0, hand_y: state.handY, hand_z: state.handZ,
+                  pinch: state.pinchR ? 1 : 0, pinch_left: state.pinchL ? 1 : 0,
+                  pinch_count: state.taps };
+    state.taps = 0;
+    const f = state.xrRouter.poll(raw, dt);
+    setProfileUI(state.xrRouter.prof);
+    $("devName").textContent = "Vision Pro eyes + hands (simulated)";
+    $("devMap").textContent = "gaze + pinch";
+    renderFrame(f); renderRaw({ axes: [], buttons: 0, keys: 0 });
+    $("activeLine").textContent = "active device: xr-hands-visionos · gaze + pinch";
+  } else if (state.activeDevice === "sim") {
+    const prof = PROFILES.find((p) => p.id === state.simProfileId) || PROFILES[0];
+    const r = ensureRouter(prof);
+    const raw = { axes: [0, 0, 0, 0, 0, 0], buttons: 0 };
+    const f = r.poll(raw, dt);
+    setProfileUI(prof);
+    renderFrame(f); renderRaw(raw);
+    $("activeLine").textContent = `simulating: ${prof.id} (idle — no hardware)`;
+  } else {
+    // keyboard + mouse
+    const prof = PROFILES.find((p) => p.id === "keyboard-mouse");
+    const r = ensureRouter(prof);
+    const raw = { kind: "keys", keys: state.keys, buttons: state.mouseButtons | 0,
+                  mouse_dx: state.mouseDx, mouse_dy: state.mouseDy };
+    state.mouseDx = 0; state.mouseDy = 0;
+    const f = r.poll(raw, dt);
+    setProfileUI(prof);
+    $("devName").textContent = "keyboard + mouse";
+    $("devMap").textContent = "n/a";
+    renderFrame(f); renderRaw(raw);
+    $("activeLine").textContent = "active device: keyboard + mouse";
+  }
+  requestAnimationFrame(frameLoop);
+}
+
+/* ---- input plumbing ----------------------------------------------------- */
+const KEYMAP = { KeyW: KEY.W, KeyA: KEY.A, KeyS: KEY.S, KeyD: KEY.D, KeyQ: KEY.Q, KeyE: KEY.E,
+                 KeyR: KEY.R, KeyF: KEY.F, Space: KEY.Space, ControlLeft: KEY.Ctrl,
+                 ControlRight: KEY.Ctrl, ShiftLeft: KEY.Shift, ShiftRight: KEY.Shift,
+                 AltLeft: KEY.Alt, KeyV: KEY.V, Tab: KEY.Tab, Escape: KEY.Esc, KeyG: KEY.G };
+
+function installInput() {
+  window.addEventListener("keydown", (e) => {
+    if (e.repeat) return;
+    const bit = KEYMAP[e.code];
+    if (bit) { state.keys |= bit; state.activeDevice = "keyboard"; e.preventDefault(); }
+  });
+  window.addEventListener("keyup", (e) => {
+    const bit = KEYMAP[e.code];
+    if (bit) { state.keys &= ~bit; e.preventDefault(); }
+  });
+  window.addEventListener("blur", () => { state.keys = 0; state.mouseButtons = 0; });
+  // mouse buttons -> RawInput.buttons bit 0 (left) / bit 1 (right), as every native transport does
+  window.addEventListener("mousedown", (e) => {
+    if (e.button === 0) state.mouseButtons = (state.mouseButtons | 0) | 1;
+    if (e.button === 2) state.mouseButtons = (state.mouseButtons | 0) | 2;
+  });
+  window.addEventListener("mouseup", (e) => {
+    if (e.button === 0) state.mouseButtons = (state.mouseButtons | 0) & ~1;
+    if (e.button === 2) state.mouseButtons = (state.mouseButtons | 0) & ~2;
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (document.pointerLockElement) { state.mouseDx += e.movementX; state.mouseDy += e.movementY; }
+  });
+  $("touchLayer").addEventListener("pointerdown", (e) => {
+    // a touch on the pad surface also makes touch the active device
+    if (e.pointerType === "touch") state.activeDevice = "touch";
+  });
+  window.addEventListener("gamepadconnected", (e) => {
+    state.activeDevice = "pad"; state.lastPadId = e.gamepad.id;
+  });
+  window.addEventListener("gamepaddisconnected", () => { state.activeDevice = "keyboard"; });
+  // poll for pads that were already connected before load
+  setInterval(() => {
+    if (state.activeDevice === "pad") return;
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) if (p && p.connected) { state.activeDevice = "pad"; break; }
+  }, 1200);
+}
+
+function installXRControls() {
+  const bind = (id, fn) => $(id).addEventListener("input", fn);
+  bind("gazeYaw", (e) => { state.gazeYaw = Number(e.target.value); $("gazeYawV").textContent = fmt(state.gazeYaw); state.activeDevice = "xr"; });
+  bind("gazePitch", (e) => { state.gazePitch = Number(e.target.value); $("gazePitchV").textContent = fmt(state.gazePitch); state.activeDevice = "xr"; });
+  bind("handZ", (e) => {
+    state.handZ = Number(e.target.value);
+    $("handV").textContent = `0.00 / ${fmt(state.handY)} / ${fmt(state.handZ)}`;
+    state.activeDevice = "xr";
+  });
+  const toggle = (id, set) => $(id).addEventListener("pointerdown", (e) => {
+    e.preventDefault(); state.activeDevice = "xr"; set(true); $(id).classList.add("on");
+  });
+  const untoggle = (id, set) => $(id).addEventListener("pointerup", () => { set(false); $(id).classList.remove("on"); });
+  toggle("pinchR", (v) => { state.pinchR = v; }); untoggle("pinchR", (v) => { state.pinchR = v; });
+  toggle("pinchL", (v) => { state.pinchL = v; }); untoggle("pinchL", (v) => { state.pinchL = v; });
+  $("tap2").addEventListener("pointerdown", (e) => { e.preventDefault(); state.taps = 2; state.activeDevice = "xr"; });
+  $("handLow").addEventListener("pointerdown", (e) => {
+    e.preventDefault(); state.activeDevice = "xr";
+    state.handY = state.handY < -0.25 ? 0 : -0.32;
+    $("handV").textContent = `0.00 / ${fmt(state.handY)} / ${fmt(state.handZ)}`;
+    $("handLow").classList.toggle("on", state.handY < -0.25);
+  });
+}
+
+function installSimButtons() {
+  const sel = $("devicePick");
+  const picks = ["keyboard-mouse", "touch-handset", "xr-hands-visionos",
+                 "dualsense-edge-playstation-5", "dualsense-playstation-5", "dualshock-4",
+                 "xbox-series", "xbox-elite", "xbox-adaptive", "switch-pro", "steam-deck",
+                 "psvr2-sense", "generic-standard-gamepad"];
+  sel.innerHTML = picks.map((id) => `<option value="${id}">${id}</option>`).join("");
+  sel.addEventListener("change", () => {
+    state.simProfileId = sel.value;
+    const p = PROFILES.find((q) => q.id === sel.value);
+    state.activeDevice = p && p.scheme === "touch" ? "touch" : (p && p.scheme === "xr" ? "xr" : "sim");
+    ensureRouter(p);
+  });
+  $("handBtn").addEventListener("click", () => {
+    state.leftHanded = !state.leftHanded;
+    $("handBtn").textContent = state.leftHanded ? "left-handed" : "right-handed";
+    state.activeDevice = "touch";
+    buildTouchLayer();
+  });
+}
+
+function renderSelfTest() {
+  const r = runSelfTest();
+  $("fxFormat").textContent = FIXTURE ? FIXTURE.format : "not packed";
+  $("fxScen").textContent = String(r.scenarios);
+  $("fxFrames").textContent = String(r.frames);
+  const ok = r.failed === 0 && r.frames > 0;
+  $("fxResult").textContent = ok ? `PASS — ${r.frames} frames match the C++ router` : `FAIL — ${r.failed} mismatch(es)`;
+  $("fxResult").className = "v " + (ok ? "good" : "bad");
+  const t = $("fxTable");
+  t.innerHTML = "<tr><th>scenario</th><th>frames</th><th>result</th></tr>";
+  for (const d of r.details)
+    t.innerHTML += `<tr><td>${d.name}</td><td>${d.frames}</td><td class="${d.bad ? "bad" : "good"}">${
+      d.bad ? "FAIL · " + (d.first || "") : "ok"}</td></tr>`;
+  return r;
+}
+
+function checkLayouts() {
+  const geoms = [["iPhone SE", 375, 667, [0, 20, 0, 0]], ["iPhone 15", 393, 852, [0, 59, 0, 34]],
+                 ["landscape", 852, 393, [59, 0, 59, 21]], ["Pixel 8", 412, 915, [0, 24, 0, 16]],
+                 ["iPad Pro", 1024, 1366, [0, 24, 0, 20]], ["small", 320, 480, [0, 0, 0, 0]]];
+  let ok = 0, total = 0;
+  for (const [name, w, h, ins] of geoms) {
+    for (const lh of [false, true]) {
+      total++;
+      const L = makeTouchLayout(w, h, { left: ins[0], top: ins[1], right: ins[2], bottom: ins[3] }, lh);
+      if (layoutValid(L) === "ok") ok++;
+      else console.warn("layout invalid", name, lh, layoutValid(L));
+    }
+  }
+  $("layoutCheck").textContent = `${ok}/${total} valid`;
+  $("layoutCheck").className = "v " + (ok === total ? "good" : "bad");
+  return { ok, total };
+}
+
+function boot() {
+  $("platform").textContent = `${platformOf()} · ${navigator.maxTouchPoints || 0} touch points · ${
+    (navigator.getGamepads ? navigator.getGamepads().length : 0)} pad slots`;
+  installInput();
+  installXRControls();
+  installSimButtons();
+  startTouchLoop();
+  buildTouchLayer();
+  checkLayouts();
+  const st = renderSelfTest();
+  state.simProfileId = "dualsense-edge-playstation-5";
+  requestAnimationFrame(frameLoop);
+  window.addEventListener("resize", () => { buildTouchLayer(); checkLayouts(); });
+
+  window.__controls = {
+    ready: true,
+    profiles: PROFILES,
+    selfTest: runSelfTest,
+    layoutValid: (w, h, ins, lh) => layoutValid(makeTouchLayout(w, h,
+      { left: ins[0], top: ins[1], right: ins[2], bottom: ins[3] }, !!lh)),
+    coverage: () => PROFILES.map((p) => profileCoverage(p)),
+    resolve: (d) => (resolve(d) || {}).id,
+    // headless hooks for tools/ci/check_controls.js (class declarations are not
+    // visible on the vm global object, so hand out constructors explicitly)
+    makeRouter: (p) => new InputRouter(typeof p === "string" ? PROFILES.find((q) => q.id === p) : p),
+    makeTouchLayout: (w, h, ins, lh) => makeTouchLayout(w, h,
+      { left: ins[0], top: ins[1], right: ins[2], bottom: ins[3] }, !!lh),
+    semantic: () => SEM.slice(),
+    lastSelfTest: st,
+  };
+  console.log("[controls] self-test:", st.failed === 0 ? "PASS" : "FAIL", st.frames, "frames");
+}
+
+if (typeof document !== "undefined") {
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+}
+</script>
+</body>
+</html>

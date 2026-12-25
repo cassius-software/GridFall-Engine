@@ -1,0 +1,499 @@
+{
+  "file": "viewer/grided_studio.html",
+  "info": {
+    "webgl2": true,
+    "version": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  },
+  "stats": {
+    "drawCalls": 8,
+    "instances": 923,
+    "triangles": 11076,
+    "err": 0,
+    "fboStatus": [
+      36053,
+      36053,
+      36053
+    ],
+    "stride": 80,
+    "attrs": 5,
+    "divisors": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "hp": 100,
+    "overcharge": 0
+  },
+  "measured": {
+    "w": 1280,
+    "h": 720,
+    "vmPx": 69329,
+    "vmLeft": 35267,
+    "vmRight": 34062,
+    "playMean": 0.6060072861769653,
+    "playLit": 1,
+    "inkL": 23542,
+    "inkR": 32301,
+    "muzzles": [
+      {
+        "side": "left",
+        "x": 607.4549666122546,
+        "y": 403.72146215011713,
+        "z": -0.9258206576381531
+      },
+      {
+        "side": "right",
+        "x": 638.3128717515398,
+        "y": 320.2134994794692,
+        "z": -1.052928993956336
+      }
+    ],
+    "flashL": {
+      "n": 1022,
+      "box": [
+        592,
+        652,
+        334,
+        414
+      ],
+      "cx": 618.9716242661448,
+      "cy": 382.1585127201566,
+      "window": 70,
+      "at": [
+        607,
+        404
+      ]
+    },
+    "flashR": {
+      "n": 1059,
+      "box": [
+        616,
+        654,
+        309,
+        389
+      ],
+      "cx": 637.328611898017,
+      "cy": 331.9017941454202,
+      "window": 70,
+      "at": [
+        638,
+        320
+      ]
+    },
+    "muzzleMean": {
+      "left": {
+        "idle": 0.12491968225381883,
+        "fire": 0.3179262745098014,
+        "idlePeak": 0.4308533333333333,
+        "firePeak": 0.9999999999999999
+      },
+      "right": {
+        "idle": 0.05381647058823322,
+        "fire": 0.340481116299847,
+        "idlePeak": 0.053816470588235285,
+        "firePeak": 0.9999999999999999
+      }
+    },
+    "hotStatic": 729,
+    "tracerIdle": 33,
+    "tracerFire": 179,
+    "moveFrac": 0.8722171945701358
+  },
+  "hud": {
+    "w": 1280,
+    "h": 720,
+    "chip": 99317,
+    "glyph": 2757
+  },
+  "shots": [
+    "frame_boot.png",
+    "frame_fire.png",
+    "frame_sky.png",
+    "frame_moved.png",
+    "frame_disclaimer.png",
+    "frame_console.png",
+    "frame_trailer.png",
+    "frame_photo.png",
+    "frame_photo_alley.png",
+    "frame_photo_kira.png"
+  ],
+  "ws7": {
+    "gateDom": {
+      "display": "flex",
+      "w": 1280,
+      "h": 720,
+      "onTop": 5,
+      "shown": true,
+      "ticks": 0
+    },
+    "gatePx": {
+      "crimson": 11832,
+      "dark": 866474,
+      "total": 921600
+    },
+    "gateAfter": {
+      "display": "none",
+      "via": "click",
+      "shown": false,
+      "top": "gl",
+      "live": true,
+      "camHit": true
+    },
+    "cutCrimson": 0,
+    "con": {
+      "open": true,
+      "visible": true,
+      "focused": true,
+      "value": "",
+      "god": true,
+      "heat": 3.9996,
+      "commands": 2,
+      "log": [
+        "] set_heat 4",
+        "set_heat 4",
+        "] god",
+        "god ON - Kira takes no damage",
+        "] warp 9",
+        "unknown command 'warp' (try help)"
+      ],
+      "rect": [
+        0,
+        0,
+        1280,
+        331.1875
+      ]
+    },
+    "tr0": {
+      "on": true,
+      "shown": true,
+      "cls": true,
+      "holdLeft": 3.2
+    },
+    "tr1": {
+      "shown": false,
+      "via": "trailer",
+      "floor": 3,
+      "drill": true,
+      "letterbox": 75.59375,
+      "ticks": 10
+    }
+  },
+  "ws8": {
+    "photoBoot": {
+      "active": false,
+      "ok": true,
+      "software": true,
+      "reason": "software rasteriser: forward renderer for frame rate (#photo forces HDR)",
+      "models": [
+        "kira",
+        "grid_police",
+        "grid_atu",
+        "lantern"
+      ]
+    },
+    "photo": {
+      "boot": {
+        "want": true,
+        "ok": true,
+        "active": true,
+        "reason": "",
+        "artFiles": 5,
+        "models": [
+          "kira",
+          "grid_police",
+          "grid_atu",
+          "lantern"
+        ],
+        "characters": true,
+        "scale": 1,
+        "quality": "fixed",
+        "software": true,
+        "frameMs": 52.82090969480547,
+        "stats": {
+          "draws": 118,
+          "tris": 200146,
+          "lights": 11,
+          "characters": 7,
+          "models": {
+            "grid_police": 7
+          },
+          "passes": [
+            "shadow",
+            "lampShadow(cached)",
+            "ssao",
+            "rain",
+            "viewmodel",
+            "hdr",
+            "bloom",
+            "post"
+          ],
+          "size": [
+            1280,
+            720
+          ],
+          "out": [
+            1280,
+            720
+          ]
+        },
+        "credits": [
+          {
+            "file": "characters/grid_atu.glb",
+            "asset": "grid_atu",
+            "license": "MIT",
+            "copyright": "Copyright (c) 2020 Microsoft",
+            "source": "Microsoft Rocketbox Avatar Library - Professions/Military_Male_01",
+            "sha256": "355a8d087ac8e4800ead122a362e9be1ab0fa2c481c5d534dd6e800ec868750c"
+          },
+          {
+            "file": "characters/grid_police.glb",
+            "asset": "grid_police",
+            "license": "MIT",
+            "copyright": "Copyright (c) 2020 Microsoft",
+            "source": "Microsoft Rocketbox Avatar Library - Professions/Police_Male_01",
+            "sha256": "0701f414de0dfd366ffcc48887733f06a3187d50a03dc37feebeb8e91a77eac6"
+          },
+          {
+            "file": "characters/kira.glb",
+            "asset": "kira",
+            "license": "MIT",
+            "copyright": "Copyright (c) 2020 Microsoft",
+            "source": "Microsoft Rocketbox Avatar Library - Professions/Military_Female_01",
+            "sha256": "b9ffdfdb17963f9efc38760c9541fcba8413e0ad96f8364e441ea8a7a920987e"
+          },
+          {
+            "file": "env/potsdamer_platz_1k.hdr",
+            "asset": "hdri_potsdamer_platz",
+            "license": "CC0-1.0",
+            "copyright": "Greg Zaal / Poly Haven; dedicated to the public domain",
+            "source": "Poly Haven - Potsdamer Platz HDRI by Greg Zaal (1k), via the pmndrs/drei-assets mirror",
+            "sha256": "7afe4c2f9700ee78c7477c53fa355463d7dda1fdede401432d6b5f9ff0a95696"
+          },
+          {
+            "file": "props/lantern.glb",
+            "asset": "lantern",
+            "license": "CC0-1.0",
+            "copyright": "Microsoft (sbtron), 2017; dedicated to the public domain",
+            "source": "Khronos glTF-Sample-Assets - Lantern (Microsoft)",
+            "sha256": "b69b12133bed57a274148abe50fc73ee71aa2d89c63b4cca825889bac5e11ca6"
+          }
+        ],
+        "env": {
+          "w": 1024,
+          "h": 512,
+          "sh": [
+            0.5606452226638794,
+            0.5496276617050171,
+            0.6386885643005371,
+            0.577056348323822,
+            0.6212582588195801,
+            0.7463687062263489,
+            0.05017567053437233,
+            0.04680214449763298,
+            0.061977170407772064,
+            -0.1457659900188446,
+            -0.15065936744213104,
+            -0.17082202434539795,
+            -0.1543501913547516,
+            -0.1489970088005066,
+            -0.1684798151254654,
+            0.044471804052591324,
+            0.05617504566907883,
+            0.0731026902794838,
+            -0.04181959852576256,
+            -0.04175884276628494,
+            -0.05046764388680458,
+            0.026214508339762688,
+            0.029576994478702545,
+            0.02740488015115261,
+            -0.10457555204629898,
+            -0.10435958951711655,
+            -0.12700502574443817
+          ],
+          "levels": 6
+        }
+      },
+      "warmMs": 30900.899999999907,
+      "frameMs": 659.2000000001863,
+      "stats": {
+        "draws": 118,
+        "tris": 200146,
+        "lights": 11,
+        "characters": 7,
+        "models": {
+          "grid_police": 7
+        },
+        "passes": [
+          "shadow",
+          "lampShadow(cached)",
+          "ssao",
+          "rain",
+          "viewmodel",
+          "hdr",
+          "bloom",
+          "post"
+        ],
+        "size": [
+          640,
+          360
+        ],
+        "out": [
+          1280,
+          720
+        ]
+      },
+      "repeat": {
+        "frac": 0,
+        "mean": 0,
+        "n": 921600
+      },
+      "base": {
+        "mean": 0.3011902066687033,
+        "clip": 0,
+        "black": 0.004301215277777778
+      },
+      "toggles": {
+        "ibl": {
+          "frac": 0.7229448784722222,
+          "mean": 0.04155898372065345,
+          "n": 921600
+        },
+        "detail": {
+          "frac": 0.7161447482638889,
+          "mean": 0.08713762367751134,
+          "n": 921600
+        },
+        "bloom": {
+          "frac": 0.09794053819444444,
+          "mean": 0.008813214275257723,
+          "n": 921600
+        },
+        "characters": {
+          "frac": 0.05633355034722222,
+          "mean": 0.008769235269440068,
+          "n": 921600
+        },
+        "rain": {
+          "frac": 0.010735677083333334,
+          "mean": 0.0009048573606005157,
+          "n": 921600
+        },
+        "fxaa": {
+          "frac": 0.011782769097222222,
+          "mean": 0.0009154148565155183,
+          "n": 921600
+        },
+        "ssao": {
+          "frac": 0.019661458333333333,
+          "mean": 0.001692034630310218,
+          "n": 921600
+        },
+        "normalMaps": {
+          "frac": 0.01298828125,
+          "mean": 0.0008355842745778242,
+          "n": 921600
+        },
+        "shadows": {
+          "frac": 0.06350911458333333,
+          "mean": 0.002597775956562218,
+          "n": 921600
+        }
+      },
+      "skinDiff": {
+        "frac": 0.39180181489710736,
+        "mean": 0.05116649494891429,
+        "n": 48157
+      },
+      "skinMask": {
+        "posed": 45712,
+        "bind": 40777,
+        "ratio": 1.1210241067268314
+      },
+      "charPx": 46045,
+      "animIn": {
+        "frac": 0.024823542186990986,
+        "mean": 0.00391768671312556,
+        "n": 46045
+      },
+      "animOut": {
+        "frac": 0,
+        "mean": 0.000019262807877419848,
+        "n": 867526
+      },
+      "phases": {
+        "before": [
+          1.439115369486936,
+          11.759047640575714,
+          1.7,
+          9.640171438806528,
+          13.990669485681492,
+          11.340171438806452,
+          13.040171438806661
+        ],
+        "after": [
+          1.441769261026121,
+          11.761904718848603,
+          1.7,
+          12.51965712238681,
+          14.438661028636794,
+          14.219657122386698,
+          15.919657122387003
+        ]
+      },
+      "viewmodel": {
+        "frac": 0.16778645833333333,
+        "mean": 0.03246746562929508,
+        "n": 921600
+      },
+      "muzzles": [
+        {
+          "side": "left",
+          "x": 609,
+          "y": 423,
+          "idle": {
+            "peak": 0.9472533333333332,
+            "mean": 0.283169173856207
+          },
+          "fire": {
+            "peak": 0.9997168627450979,
+            "mean": 0.8275476884531657
+          }
+        },
+        {
+          "side": "right",
+          "x": 630,
+          "y": 407,
+          "idle": {
+            "peak": 0.8690674509803922,
+            "mean": 0.3407269623093677
+          },
+          "fire": {
+            "peak": 0.9997168627450979,
+            "mean": 0.8595900032679871
+          }
+        }
+      ],
+      "fire": {
+        "mean": 0.4395559029462747,
+        "clip": 0.0018424479166666667,
+        "black": 0.0001974826388888889
+      },
+      "fireDiff": {
+        "frac": 0.75587890625,
+        "mean": 0.1456716693117297,
+        "n": 921600
+      },
+      "kira": {
+        "sample": 96,
+        "yaw": 1.5707963267948966,
+        "found": true,
+        "frac": 0.0772048611111111,
+        "drawn": 1,
+        "ownEyes": 0
+      }
+    }
+  }
+}

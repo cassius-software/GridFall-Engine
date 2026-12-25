@@ -1,0 +1,5 @@
+# Windows batch files must reach Windows with CRLF line endings: cmd.exe can
+# miss goto/call labels in LF-only files. git checkout and git archive both
+# apply this.
+*.bat text eol=crlf
+*.cmd text eol=crlf

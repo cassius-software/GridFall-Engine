@@ -1,0 +1,9 @@
+{
+ "wasm": "viewer/sim/gridfall_sim.wasm",
+ "bytes": 835175,
+ "sha256": "169953b8efd10845d07846a5479e09a92b547b2fa2d49fc7946349f278059366",
+ "source_sha256": "d6340668bed097dd76887e4e0144c77edbc920c6ef5dcf3e10c2fa90526c4533",
+ "compiler": "zig 0.17.0 c++ -target wasm32-wasi",
+ "flags": "-std=c++20 -fno-exceptions -fno-rtti -ffp-contract=off -fno-fast-math -Wall -Wextra -I src -O2 -g0 -s",
+ "entry": "--demo --trace build/trace_rainline.json --log build/demo.cmdlog"
+}

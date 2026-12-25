@@ -1,0 +1,13 @@
+build/
+build_native/
+build_release/
+_chat_upload/
+_fix_backups/
+cmake-build-*/
+*.o
+*.cmdlog
+compile_commands.json
+gridfall_launch.log
+.cache/
+__pycache__/
+.agent/
