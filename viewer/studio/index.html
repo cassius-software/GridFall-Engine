@@ -1745,7 +1745,10 @@ function photoActive() { return PHOTO.want && PHOTO.ok && !!PHOTO.R; }
 function photoHasCharacters() { return photoActive() && !!(PHOTO.R.models.grid_police && PHOTO.R.models.grid_police.skeleton); }
 
 // dynamic resolution: the rAF loop measures the frame interval and trades
-// internal resolution for frame rate (CI pins "high" for its captures)
+// internal resolution for frame rate (CI pins "high" for its captures). The
+// floor is deliberately high (0.5) so a frame-time hitch on quality-capable
+// hardware does not collapse the image to a blocky half-frame - the quality of
+// the photoreal path is the whole point of the studio.
 function photoAdapt(now) {
   if (!photoActive() || PHOTO.quality !== "auto") return;
   if (PHOTO.lastT) {
@@ -1753,8 +1756,8 @@ function photoAdapt(now) {
     PHOTO.frameMs = PHOTO.frameMs ? PHOTO.frameMs * 0.9 + dt * 0.1 : dt;
   }
   PHOTO.lastT = now;
-  if (PHOTO.frameMs > 40 && PHOTO.scale > 0.34) PHOTO.scale = Math.max(0.34, PHOTO.scale * 0.94);
-  else if (PHOTO.frameMs < 22 && PHOTO.scale < 1) PHOTO.scale = Math.min(1, PHOTO.scale * 1.03);
+  if (PHOTO.frameMs > 50 && PHOTO.scale > 0.5) PHOTO.scale = Math.max(0.5, PHOTO.scale * 0.94);
+  else if (PHOTO.frameMs < 26 && PHOTO.scale < 1) PHOTO.scale = Math.min(1, PHOTO.scale * 1.05);
   if ((++PHOTO.frames & 31) === 0) syncPhotoUI();
 }
 

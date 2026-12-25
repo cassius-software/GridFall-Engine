@@ -2,7 +2,7 @@
     "outputs": {
         "content/art/characters/kira.glb": {
             "asset": "kira",
-            "bytes": 107876,
+            "bytes": 475080,
             "license": "CC0-1.0",
             "report": {
                 "height_m": 1.8,
@@ -10,11 +10,11 @@
                 "materials": [
                     {
                         "name": "body",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "head",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "gear",
@@ -23,16 +23,20 @@
                     {
                         "name": "accent",
                         "size": 256
+                    },
+                    {
+                        "name": "visor",
+                        "size": 16
                     }
                 ],
-                "triangles": 838,
-                "vertices": 617
+                "triangles": 1176,
+                "vertices": 903
             },
-            "sha256": "c0133ba9850ae1b1f2752dc6c884e8c0877d1b173be992717652548a93cfd7fd"
+            "sha256": "2124e38b32a9d54676c211ed4670704b4077d2fa2a0cea77ef3455b2d78f9ff5"
         },
         "content/art/characters/grid_police.glb": {
             "asset": "grid_police",
-            "bytes": 107880,
+            "bytes": 475060,
             "license": "CC0-1.0",
             "report": {
                 "height_m": 1.8,
@@ -40,11 +44,11 @@
                 "materials": [
                     {
                         "name": "body",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "head",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "gear",
@@ -53,16 +57,20 @@
                     {
                         "name": "accent",
                         "size": 256
+                    },
+                    {
+                        "name": "visor",
+                        "size": 16
                     }
                 ],
-                "triangles": 838,
-                "vertices": 617
+                "triangles": 1176,
+                "vertices": 903
             },
-            "sha256": "808745e407fa3864cc7dd205cc846cddfbd5a14f0b19ea5a5d58374e18588cec"
+            "sha256": "8a8539a01c5d6b2dabde5eddca969068446f52e10bb8df17db57b2fa5f3449f6"
         },
         "content/art/characters/grid_atu.glb": {
             "asset": "grid_atu",
-            "bytes": 107880,
+            "bytes": 475060,
             "license": "CC0-1.0",
             "report": {
                 "height_m": 1.8,
@@ -70,11 +78,11 @@
                 "materials": [
                     {
                         "name": "body",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "head",
-                        "size": 256
+                        "size": 512
                     },
                     {
                         "name": "gear",
@@ -83,34 +91,38 @@
                     {
                         "name": "accent",
                         "size": 256
+                    },
+                    {
+                        "name": "visor",
+                        "size": 16
                     }
                 ],
-                "triangles": 838,
-                "vertices": 617
+                "triangles": 1176,
+                "vertices": 903
             },
-            "sha256": "08f32d3a2c83ebd6d7e2e7b013b3a69fee1d02aebca5de38bb796c69612cc5bb"
+            "sha256": "fade02a7e0c57d28c83874d2b2d0f0bb7c4421902ffbd2930300573bd56b47b6"
         },
         "content/art/props/lantern.glb": {
             "asset": "lantern",
-            "bytes": 35012,
+            "bytes": 106944,
             "license": "CC0-1.0",
             "report": {
                 "images": 4,
                 "meshes": 1,
-                "triangles": 364,
-                "vertices": 276,
+                "triangles": 756,
+                "vertices": 518,
                 "height_m": 26.28
             },
-            "sha256": "8ff200190811432720621b5a40866eba99610e1e52552991ff205c9d9bde2e85"
+            "sha256": "07a336559b618d8166902cceba39092e21fa8fe456f84ef11d003cddcc0abf95"
         },
         "content/art/env/rainline_night_1k.hdr": {
             "asset": "hdri_rainline_night",
-            "bytes": 556668,
+            "bytes": 582868,
             "license": "CC0-1.0",
             "report": {
                 "dims": "-Y 512 +X 1024"
             },
-            "sha256": "1b98ac5371c3c2b3fdb645e7aef21383dff39e0ba913839f5a12c557e329bc61"
+            "sha256": "17abab1b8b88e0883c3ec696feafbb9c4b37be8a66d15631aeab33d0ed7dde1e"
         }
     }
 }

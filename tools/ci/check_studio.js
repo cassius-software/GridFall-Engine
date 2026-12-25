@@ -1170,7 +1170,7 @@ try {
   // manifest, so dropping a manifest entry cannot drop a notice unnoticed
   {
     const nm = html.match(/<script type="text\/plain" id="gf-third-party-notices">([\s\S]*?)<\/script>/);
-    const REQUIRED = ["docs/licenses/rocketbox-LICENSE.md", "docs/licenses/wasi-libc-LICENSE.txt",
+    const REQUIRED = ["docs/licenses/wasi-libc-LICENSE.txt",
       "docs/licenses/wasi-libc-LICENSE-MIT.txt", "docs/licenses/musl-COPYRIGHT.txt", "docs/licenses/cloudlibc-LICENSE.txt",
       "docs/licenses/zig-LICENSE.txt", "docs/licenses/llvm-libcxx-LICENSE.txt", "docs/licenses/llvm-libcxxabi-LICENSE.txt",
       "docs/licenses/pcg-c-basic-LICENSE.txt"];

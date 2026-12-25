@@ -35,7 +35,7 @@ MANIFEST = os.path.join(HERE, "manifest.json")
 TP = os.path.join(ROOT, "docs", "THIRD_PARTY.md")
 LIC_EVIDENCE = os.path.join(ROOT, "docs", "licenses", "placeholder-art-CC0.txt")
 
-GEN = "GRIDFALL placeholder art generator v1.0 (CC0-1.0 original artwork)"
+GEN = "GRIDFALL placeholder art generator v1.1 (CC0-1.0 original artwork)"
 ARRAY_BUFFER = 34962
 ELEMENT_ARRAY_BUFFER = 34963
 
@@ -110,6 +110,57 @@ def tex_flat(w, h, color):
     return [list(row) for _ in range(h)]
 
 
+# ---------------------------------------------------------- textures2 ----
+def tex_weave(w, h, seed, base, amp=0.10):
+    """Fabric: multi-octave fbm + a visible weave grid, so the body reads as
+    cloth under specular light instead of a flat plastic sleeve."""
+    px = []
+    for y in range(h):
+        row = []
+        for x in range(w):
+            n = fbm(x / 9.0 + seed * 11.3, y / 9.0, 3)
+            weave = 0.5 + 0.5 * math.sin(x * 0.9 + n * 3.0) * math.sin(y * 0.9 + n * 3.0 + 1.7)
+            k = (1.0 + (n - 0.5) * 2.0 * amp) * (0.92 + 0.08 * weave)
+            row.append((max(0, min(255, int(base[0] * 255 * k))),
+                        max(0, min(255, int(base[1] * 255 * k))),
+                        max(0, min(255, int(base[2] * 255 * k)))))
+        px.append(row)
+    return px
+
+
+def tex_normal(w, h, seed, scale=0.9):
+    """Flat-ish tangent-space normal map (glTF +z out, center flat).
+    Gentle weave bump + fbm perturbation: the fabric under specular light."""
+    px = []
+    for y in range(h):
+        row = []
+        for x in range(w):
+            weave = 0.5 + 0.5 * math.sin(x * scale + noise2(x / 7.0 + seed, y / 7.0) * 4.0) * math.sin(y * scale + 1.7)
+            nx = (fbm(x / 5.0 + seed, y / 5.0, 3) - 0.5) * 0.66 + (weave - 0.5) * 0.36
+            ny = (fbm(x / 5.0 + seed * 1.7, y / 5.0, 3) - 0.5) * 0.66 + (1.0 - weave) * 0.22
+            nx = max(-0.9, min(0.9, nx)); ny = max(-0.9, min(0.9, ny))
+            nz = math.sqrt(max(0.02, 1.0 - nx * nx - ny * ny))
+            row.append((int((nx * 0.5 + 0.5) * 255), int((ny * 0.5 + 0.5) * 255), int((nz * 0.5 + 0.5) * 255)))
+        px.append(row)
+    return px
+
+
+def tex_scratch(w, h, seed, base, amp=0.16):
+    """Hard-surface (armor) scratches: coarse noise with etched streaks."""
+    px = []
+    for y in range(h):
+        row = []
+        for x in range(w):
+            n = fbm(x / 7.0 + seed * 11.3, y / 7.0, 3)
+            streak = 1.0 if _hash2(int(x / 5.0) + seed * 31, int(y / 24.0) + seed * 17) > 0.72 else 0.55
+            k = (1.0 + (n - 0.5) * 2.0 * amp) * streak
+            row.append((max(0, min(255, int(base[0] * 255 * k))),
+                        max(0, min(255, int(base[1] * 255 * k))),
+                        max(0, min(255, int(base[2] * 255 * k)))))
+        px.append(row)
+    return px
+
+
 # ---------------------------------------------------------- hdr ------------
 def hdr_encode(pixels, w, h):
     """Radiance RGBE with RLE scanlines. pixels: list of h rows of w (r,g,b) floats."""
@@ -159,46 +210,63 @@ def hdr_encode(pixels, w, h):
 
 
 def env_pixels(w, h):
+    """Rainline night-alley environment dome: warm haze at the horizon, a deep
+    slate zenith with a thin moonlit band, vertical rain-haze streaks, a sparse
+    star field high up, and distant window lights clustered toward the
+    alley-side bands. Pure pixel-space (no real geometry) - the studio only
+    uses this as IBL, so the emissive content must be a smooth glow, not shapes."""
     lights = []
-    for i in range(140):
-        u = (i * 0.618 + 0.137) % 1.0
-        v = 0.40 + 0.20 * fbm(u * 3.0 + 2.0, i * 0.311, 3)
-        lights.append((u * w, v * h, 3.0 + 9.0 * _hash2(i, 11)))
+    for i in range(170):
+        u = (i * 0.61803 + 0.137) % 1.0
+        v = 0.37 + 0.20 * fbm(u * 3.1 + 2.0, i * 0.311, 3)
+        # cluster the bright windows toward the two alley-side bands
+        if _hash2(i, 17) < 0.62:
+            u = 0.06 + 0.19 * fbm(i * 0.017, 1.3, 3) if _hash2(i, 23) < 0.5 else 0.74 + 0.19 * fbm(i * 0.019, 5.1, 3)
+        lights.append((u * w, v * h, 3.4 + 11.0 * _hash2(i, 11)))
     out = []
     for y in range(h):
         row = []
         v = y / h
+        # base vertical gradient: compact horizon glow, deep slate zenith
+        horizon = math.exp(-((v - 0.485) ** 2) / 0.042)
+        moonband = math.exp(-((v - 0.045) ** 2) / 0.030)
         for x in range(w):
             u = x / w
-            zenith = 1.0 - min(1.0, abs(v - 0.5) * 2.0)
-            horizon_band = math.exp(-((v - 0.53) ** 2) / 0.025)
-            slate = fbm(u * 6.0 + 1.7, v * 9.0 + 0.6, 3)
-            r = 0.030 * horizon_band + 0.012
-            g = 0.038 * horizon_band + 0.016
-            b = 0.080 * horizon_band + 0.045
-            r += 0.020 * slate * zenith * zenith
-            g += 0.030 * slate * zenith * zenith
-            b += 0.055 * slate * zenith * zenith
-            if v < 0.40:
+            slate = fbm(u * 6.0 + 1.7, v * 9.0 + 0.6, 3)      # clouded slate
+            streak = fbm(u * 2.3 + 4.0, v * 26.0 + 0.3, 2)    # vertical rain haze
+            r = 0.011 + horizon * (0.030 + 0.021 * slate)
+            g = 0.013 + horizon * (0.034 + 0.019 * slate)
+            b = 0.030 + horizon * (0.052 + 0.026 * slate)
+            # thin moonlit haze high in the dome
+            r += 0.019 * moonband * (0.7 + 0.6 * slate)
+            g += 0.023 * moonband * (0.7 + 0.6 * slate)
+            b += 0.037 * moonband * (0.7 + 0.6 * slate)
+            # vertical rain-streak modulation
+            r += 0.007 * streak * slate
+            g += 0.008 * streak * slate
+            b += 0.012 * streak * slate
+            # sparse stars in the top third
+            if v < 0.33:
                 st = _hash2(x, y)
-                if st > 0.9925:
-                    r += 2.5
-                    g += 2.9
-                    b += 3.4
+                if st > 0.9962:
+                    r += 0.90
+                    g += 1.00
+                    b += 1.22
             for (lx, ly, li) in lights:
-                dx = (x - lx) / (w * 0.012)
-                dy = (y - ly) / (h * 0.012)
+                dx = (x - lx) / (w * 0.013)
+                dy = (y - ly) / (h * 0.011)
                 d2 = dx * dx + dy * dy
                 if d2 < 20.0:
                     out_ = math.exp(-d2)
                     r += li * out_
-                    g += li * 0.70 * out_
-                    b += li * 0.36 * out_
-            if v > 0.58:
-                k = min(1.0, (v - 0.58) / 0.22)
-                r = r * (1.0 - k) + 0.008 * k
-                g = g * (1.0 - k) + 0.010 * k
-                b = b * (1.0 - k) + 0.013 * k
+                    g += li * 0.62 * out_
+                    b += li * 0.28 * out_
+            # alley floor: dark wet bottom with a sheen gradient toward the horizon
+            if v > 0.575:
+                k = min(1.0, (v - 0.575) / 0.225)
+                r = r * (1.0 - k) + 0.0065 * k
+                g = g * (1.0 - k) + 0.0085 * k
+                b = b * (1.0 - k) + 0.0125 * k
             row.append((r, g, b))
         out.append(row)
     return out
@@ -392,13 +460,15 @@ class GlbBuilder:
         return len(self.j["textures"]) - 1
 
     def material(self, name, color, texture=None, metallic=0.0, roughness=0.9,
-                 emissive_texture=None, emissive_factor=None):
+                 emissive_texture=None, emissive_factor=None, normal=None):
         m = {"name": name,
              "pbrMetallicRoughness": {"baseColorFactor": list(color) + [1.0],
                                       "metallicFactor": metallic,
                                       "roughnessFactor": roughness}}
         if texture is not None:
             m["pbrMetallicRoughness"]["baseColorTexture"] = {"index": texture}
+        if normal is not None:
+            m["normalTexture"] = {"index": normal, "texCoord": 0}
         if emissive_texture is not None:
             m["emissiveTexture"] = {"index": emissive_texture, "texCoord": 0}
         if emissive_factor is not None:
@@ -590,36 +660,49 @@ def character_glb(spec):
     for i, b in enumerate(skeleton):
         joint_parent_names[i] = b["parent"]
 
-    # materials + one shared noise texture
-    tex = png_rgb(256, 256, tex_noise(256, 256, seed=17, base=(0.88, 0.88, 0.88), amp=0.09))
+    # materials + procedural textures, shared across all five (v1.1: fabric
+    # albedo, flat normal map, scratched armor albedo, flat emissive strip)
+    tex = png_rgb(512, 512, tex_weave(512, 512, seed=17, base=(0.92, 0.92, 0.92), amp=0.07))
     tex_idx = B.image(tex, "image/png")
+    tex_n = png_rgb(256, 256, tex_normal(256, 256, seed=17))
+    tex_n_idx = B.image(tex_n, "image/png")
+    tex_a = png_rgb(256, 256, tex_scratch(256, 256, seed=47, base=(0.86, 0.86, 0.86), amp=0.06))
+    tex_a_idx = B.image(tex_a, "image/png")
+    tex_e = png_rgb(16, 16, tex_flat(16, 16, (1.0, 1.0, 1.0)))
+    tex_e_idx = B.image(tex_e, "image/png")
 
-    mat_body = B.material("body", spec["body"], tex_idx, metallic=0.05, roughness=0.90)
-    mat_head = B.material("head", spec["head"], tex_idx, metallic=0.10, roughness=0.62)
-    mat_gear = B.material("gear", spec["gear"], tex_idx, metallic=0.32, roughness=0.70)
-    mat_accent = B.material("accent", spec["accent"], tex_idx, metallic=0.10, roughness=0.55)
+    mat_body = B.material("body", spec["body"], tex_idx, metallic=0.05, roughness=0.88, normal=tex_n_idx)
+    mat_head = B.material("head", spec["head"], tex_idx, metallic=0.10, roughness=0.62, normal=tex_n_idx)
+    mat_gear = B.material("gear", spec["gear"], tex_a_idx, metallic=0.38, roughness=0.58)
+    mat_accent = B.material("accent", spec["accent"], tex_a_idx, metallic=0.12, roughness=0.52)
+    # the visor glow tracks the accent (venom-green on Kira, police red-orange
+    # on the patrols, emerald on the ATU) so each operative reads its role
+    ac = spec["accent"]
+    mat_visor = B.material("visor", spec["accent"], tex_e_idx, metallic=0.55, roughness=0.28,
+                           emissive_texture=tex_e_idx, emissive_factor=[ac[0] * 1.55, ac[1] * 1.15, ac[2] * 1.15])
 
     # ----- geometry -----
     girth = spec.get("girth", 1.0)
 
     # torso / neck / head
     torso = lathe_segment([0.0, 0.90, 0.0], [0.0, 1.44, 0.0],
-                          [(0.0, 0.155 * girth), (0.28, 0.182 * girth), (0.55, 0.202 * girth),
-                           (0.82, 0.168 * girth), (1.0, 0.072 * girth)], 14, cap_bottom=True, cap_top=False)
+                          [(0.0, 0.145 * girth), (0.20, 0.162 * girth), (0.45, 0.186 * girth),
+                           (0.70, 0.172 * girth), (0.85, 0.098 * girth), (1.0, 0.058 * girth)], 16,
+                          cap_bottom=True, cap_top=False)
     neck = lathe_segment([0.0, 1.42, 0.0], [0.0, 1.565, 0.0],
-                         [(0.0, 0.066 * girth), (1.0, 0.056 * girth)], 12, cap_bottom=True)
+                         [(0.0, 0.070 * girth), (1.0, 0.058 * girth)], 14, cap_bottom=True)
     head_part = lathe_segment([0.0, 1.545, 0.0], [0.0, 1.80, 0.0],
-                              [(0.0, 0.072 * girth), (0.32, 0.102 * girth), (0.72, 0.098 * girth),
-                               (1.0, 0.058 * girth)], 16, cap_top=True, cap_bottom=True)
+                              [(0.0, 0.075 * girth), (0.35, 0.108 * girth), (0.72, 0.100 * girth),
+                               (1.0, 0.055 * girth)], 18, cap_top=True, cap_bottom=True)
 
     def arm_parts(side):
         sx = 1.0 if side == "L" else -1.0
         upper = lathe_segment([sx * 0.235, 1.40, 0.0], [sx * 0.256, 1.09, 0.0],
-                              [(0.0, 0.082 * girth), (1.0, 0.056 * girth)], 10)
+                              [(0.0, 0.085 * girth), (1.0, 0.058 * girth)], 12)
         forearm = lathe_segment([sx * 0.256, 1.09, 0.0], [sx * 0.262, 0.82, 0.0],
-                                [(0.0, 0.056 * girth), (1.0, 0.046 * girth)], 10)
+                                [(0.0, 0.058 * girth), (1.0, 0.047 * girth)], 12)
         hand = lathe_segment([sx * 0.262, 0.82, 0.0], [sx * 0.266, 0.63, 0.015],
-                             [(0.0, 0.046 * girth), (1.0, 0.037 * girth)], 8, cap_bottom=True)
+                             [(0.0, 0.048 * girth), (1.0, 0.037 * girth)], 10, cap_bottom=True)
         return upper, forearm, hand
 
     armL_upper, armL_forearm, armL_hand = arm_parts("L")
@@ -628,21 +711,21 @@ def character_glb(spec):
     def leg_parts(side):
         sx = 1.0 if side == "L" else -1.0
         thigh = lathe_segment([sx * 0.105, 0.91, 0.0], [sx * 0.107, 0.51, 0.0],
-                              [(0.0, 0.100 * girth), (1.0, 0.072 * girth)], 12, cap_bottom=True)
+                              [(0.0, 0.100 * girth), (0.55, 0.083 * girth), (1.0, 0.070 * girth)], 14, cap_bottom=True)
         calf = lathe_segment([sx * 0.107, 0.51, 0.0], [sx * 0.105, 0.13, 0.0],
-                             [(0.0, 0.072 * girth), (0.55, 0.062 * girth), (1.0, 0.052 * girth)], 12, cap_bottom=True)
+                             [(0.0, 0.072 * girth), (0.55, 0.066 * girth), (1.0, 0.052 * girth)], 14, cap_bottom=True)
         return thigh, calf
 
     legL_thigh, legL_calf = leg_parts("L")
     legR_thigh, legR_calf = leg_parts("R")
 
     belt = lathe_segment([0.0, 0.86, 0.0], [0.0, 1.01, 0.0],
-                         [(0.0, 0.188 * girth), (1.0, 0.172 * girth)], 16, cap_bottom=True)
+                         [(0.0, 0.190 * girth), (1.0, 0.175 * girth)], 18, cap_bottom=True)
 
     def boot_part(side):
         sx = 1.0 if side == "L" else -1.0
         return lathe_segment([sx * 0.105, 0.135, 0.0], [sx * 0.105, 0.045, 0.255],
-                             [(0.0, 0.064 * girth), (0.6, 0.055 * girth), (1.0, 0.032 * girth)], 10,
+                             [(0.0, 0.064 * girth), (0.6, 0.055 * girth), (1.0, 0.030 * girth)], 12,
                              cap_top=True, cap_bottom=True)
 
     bootL = boot_part("L")
@@ -650,9 +733,17 @@ def character_glb(spec):
 
     backpack = box_part([0.0, 1.28, -0.128 * girth], [0.105 * girth, 0.135 * girth, 0.078 * girth])
     chest = box_part([0.0, 1.295, 0.150 * girth], [0.082 * girth, 0.080 * girth, 0.030 * girth])
-    visor = box_part([0.0, 1.655, 0.088 * girth], [0.066 * girth, 0.062 * girth, 0.024 * girth])
+    strap = box_part([0.0, 1.205, 0.172 * girth], [0.088 * girth, 0.022 * girth, 0.028 * girth])
+    pouch = box_part([0.118, 0.865, 0.118 * girth], [0.048 * girth, 0.072 * girth, 0.042 * girth])
+    visor = lathe_segment([-0.082 * girth, 1.665, 0.080 * girth], [0.082 * girth, 1.665, 0.080 * girth],
+                          [(0.0, 0.0), (0.14, 0.046 * girth), (0.86, 0.046 * girth), (1.0, 0.0)], 10)
     kneepad_l = box_part([0.105, 0.52, 0.086 * girth], [0.070 * girth, 0.075 * girth, 0.038 * girth])
     kneepad_r = box_part([-0.105, 0.52, 0.086 * girth], [0.070 * girth, 0.075 * girth, 0.038 * girth])
+
+    shoulder_l = box_part([0.245, 1.41, 0.005], [0.075 * girth, 0.062 * girth, 0.105 * girth])
+    shoulder_r = box_part([-0.245, 1.41, 0.005], [0.075 * girth, 0.062 * girth, 0.105 * girth])
+    elbow_l = box_part([0.259, 1.115, 0.030 * girth], [0.058 * girth, 0.072 * girth, 0.050 * girth])
+    elbow_r = box_part([-0.259, 1.115, 0.030 * girth], [0.058 * girth, 0.072 * girth, 0.050 * girth])
 
     # ----- skin weights -----
     def slots(pairs):
@@ -688,6 +779,12 @@ def character_glb(spec):
     W_CHEST = [(pt("Spine1"), 0.45), (pt("Spine2"), 0.40), (pt("Spine"), 0.15)]
     W_VISOR = [(pt("Head"), 0.85), (pt("Spine2"), 0.15)]
     W_KNEE = [(pt("LCalf"), 0.55), (pt("LThigh"), 0.45)]
+    W_LSH = [(pt("LUpperArm"), 0.55), (pt("Spine2"), 0.45)]
+    W_RSH = [(pt("RUpperArm"), 0.55), (pt("Spine2"), 0.45)]
+    W_LELE = [(pt("LUpperArm"), 0.45), (pt("LForearm"), 0.55)]
+    W_RELE = [(pt("RUpperArm"), 0.45), (pt("RForearm"), 0.55)]
+    W_STRAP = [(pt("Spine1"), 0.55), (pt("Spine2"), 0.45)]
+    W_POUCH = [(pt("Pelvis"), 0.70), (pt("Spine"), 0.30)]
 
     def mk_weights(pairs, n):
         return weights_uniform(pairs, n)
@@ -711,12 +808,18 @@ def character_glb(spec):
         (bootR, mk_weights(W_BOOT_R, len(bootR[0])), mat_gear),
         (backpack, mk_weights(W_BP, len(backpack[0])), mat_accent),
         (chest, mk_weights(W_CHEST, len(chest[0])), mat_accent),
-        (visor, mk_weights(W_VISOR, len(visor[0])), mat_accent),
+        (strap, mk_weights(W_STRAP, len(strap[0])), mat_accent),
+        (pouch, mk_weights(W_POUCH, len(pouch[0])), mat_accent),
+        (visor, mk_weights(W_VISOR, len(visor[0])), mat_visor),
         (kneepad_l, mk_weights(W_KNEE, len(kneepad_l[0])), mat_accent),
         (kneepad_r, mk_weights(W_KNEE, len(kneepad_r[0])), mat_accent),
+        (shoulder_l, mk_weights(W_LSH, len(shoulder_l[0])), mat_gear),
+        (shoulder_r, mk_weights(W_RSH, len(shoulder_r[0])), mat_gear),
+        (elbow_l, mk_weights(W_LELE, len(elbow_l[0])), mat_gear),
+        (elbow_r, mk_weights(W_RELE, len(elbow_r[0])), mat_gear),
     ]
 
-    # merge by material into 4 primitives (one per material)
+    # merge by material (one primitive per material; 5 materials now)
     by_mat = {}
     for part, weights, mat in parts:
         by_mat.setdefault(mat, []).append((part, weights))
@@ -762,8 +865,9 @@ def character_glb(spec):
     for p in parts:
         verts += len(p[0][0])
         tris += len(p[0][3]) // 3
-    mats = [{"name": "body", "size": 256}, {"name": "head", "size": 256},
-            {"name": "gear", "size": 256}, {"name": "accent", "size": 256}]
+    mats = [{"name": "body", "size": 512}, {"name": "head", "size": 512},
+            {"name": "gear", "size": 256}, {"name": "accent", "size": 256},
+            {"name": "visor", "size": 16}]
     return out, {
         "height_m": 1.80,
         "joints": 80,
@@ -801,8 +905,8 @@ def lantern_glb():
     B.node()
     mesh_node_id = B.node()
 
-    metal_tex = png_rgb(128, 128, tex_noise(128, 128, seed=31, base=(0.62, 0.64, 0.66), amp=0.10))
-    glass_tex = png_rgb(64, 64, tex_noise(64, 64, seed=51, base=(0.95, 0.62, 0.28), amp=0.15))
+    metal_tex = png_rgb(256, 256, tex_scratch(256, 256, seed=31, base=(0.64, 0.66, 0.68), amp=0.12))
+    glass_tex = png_rgb(128, 128, tex_noise(128, 128, seed=51, base=(0.95, 0.62, 0.28), amp=0.16))
     metal_black = png_rgb(8, 8, tex_flat(8, 8, (0.0, 0.0, 0.0)))
     white_img = png_rgb(8, 8, tex_flat(8, 8, (1.0, 1.0, 1.0)))
 
@@ -818,35 +922,40 @@ def lantern_glb():
 
     # pole (at model origin, +Y): flared base then straight to 25.85
     pole = lathe_segment([0.0, 0.0, 0.0], [0.0, 25.85, 0.0],
-                         [(0.0, 0.30), (0.03, 0.16), (0.97, 0.075), (1.0, 0.06)], 12, cap_bottom=True)
+                         [(0.0, 0.30), (0.03, 0.16), (0.07, 0.135), (0.52, 0.088),
+                          (0.97, 0.070), (1.0, 0.060)], 16, cap_bottom=True)
     finial_top = lathe_segment([0.0, 25.85, 0.0], [0.0, 26.28, 0.0],
-                               [(0.0, 0.060), (1.0, 0.0)], 8)
+                               [(0.0, 0.060), (0.55, 0.088), (1.0, 0.0)], 12)
     collar = lathe_segment([0.0, 22.55, 0.0], [0.0, 22.95, 0.0],
-                           [(0.0, 0.125), (1.0, 0.125)], 12, cap_bottom=True)
+                           [(0.0, 0.125), (1.0, 0.125)], 16, cap_bottom=True)
+    collar2 = lathe_segment([0.0, 21.28, 0.0], [0.0, 21.55, 0.0],
+                            [(0.0, 0.104), (1.0, 0.104)], 16, cap_bottom=True)
 
     arm = lathe_segment([0.0, 24.85, 0.0], [9.55, 24.85, 0.0],
-                        [(0.0, 0.062), (1.0, 0.062)], 10)
+                        [(0.0, 0.062), (0.45, 0.055), (1.0, 0.062)], 12)
     finial_arm = lathe_segment([9.55, 24.85, 0.0], [9.55, 25.18, 0.0],
-                               [(0.0, 0.062), (1.0, 0.0)], 8)
+                               [(0.0, 0.062), (1.0, 0.0)], 10)
+    arm_collar = lathe_segment([9.55, 24.38, 0.0], [9.55, 24.85, 0.0],
+                               [(0.0, 0.088), (1.0, 0.062)], 12, cap_bottom=True)
 
     chain = lathe_segment([9.55, 19.62, 0.0], [9.55, 24.85, 0.0],
-                          [(0.0, 0.022), (1.0, 0.022)], 6)
+                          [(0.0, 0.022), (1.0, 0.022)], 8)
 
     cap = lathe_segment([9.55, 18.98, 0.0], [9.55, 19.42, 0.0],
-                        [(0.0, 0.34), (1.0, 0.062)], 14, cap_top=True)
+                        [(0.0, 0.34), (0.55, 0.115), (0.85, 0.082), (1.0, 0.062)], 18, cap_top=True)
     cap_finial = lathe_segment([9.55, 19.42, 0.0], [9.55, 19.62, 0.0],
-                               [(0.0, 0.062), (1.0, 0.0)], 8)
+                               [(0.0, 0.062), (1.0, 0.0)], 10)
 
     bottom_cap = lathe_segment([9.55, 17.10, 0.0], [9.55, 17.35, 0.0],
-                               [(0.0, 0.05), (1.0, 0.30)], 14, cap_bottom=True)
+                               [(0.0, 0.05), (1.0, 0.30)], 18, cap_bottom=True)
     bottom_tip = lathe_segment([9.55, 16.72, 0.0], [9.55, 17.10, 0.0],
-                               [(0.0, 0.0), (1.0, 0.05)], 8)
+                               [(0.0, 0.0), (1.0, 0.05)], 10)
 
-    metal_parts = [pole, finial_top, collar, arm, finial_arm, chain, cap, cap_finial,
-                   bottom_cap, bottom_tip]
+    metal_parts = [pole, finial_top, collar, collar2, arm, finial_arm, arm_collar,
+                   chain, cap, cap_finial, bottom_cap, bottom_tip]
 
     glass = lathe_segment([9.55, 17.35, 0.0], [9.55, 18.98, 0.0],
-                          [(0.0, 0.30), (0.45, 0.44), (1.0, 0.32)], 16)
+                          [(0.0, 0.30), (0.45, 0.44), (1.0, 0.32)], 24)
 
     def make_prim_unweighted(pos, nrm, uv, idx, mat_id, joints=None):
         verts = len(pos)
@@ -916,8 +1025,8 @@ without attribution, without any warranty.
 
     # ---- characters ----
     characters = {
-        "kira": dict(id="kira", body=(0.10, 0.12, 0.16), head=(0.13, 0.13, 0.15),
-                     gear=(0.075, 0.09, 0.085), accent=(0.62, 0.42, 0.12), girth=0.88),
+        "kira": dict(id="kira", body=(0.08, 0.09, 0.11), head=(0.12, 0.13, 0.12),
+                     gear=(0.06, 0.075, 0.070), accent=(0.20, 0.80, 0.42), girth=0.88),
         "grid_police": dict(id="grid_police", body=(0.135, 0.145, 0.105), head=(0.10, 0.10, 0.095),
                             gear=(0.075, 0.085, 0.070), accent=(0.72, 0.22, 0.16), girth=1.0),
         "grid_atu": dict(id="grid_atu", body=(0.085, 0.135, 0.115), head=(0.09, 0.09, 0.085),
@@ -990,24 +1099,65 @@ without attribution, without any warranty.
         json.dump(manifest, fh, indent=4)
 
     # ---- THIRD_PARTY.md ----
-    lines = [
-        "# Third-Party Notices",
-        "",
-        "GRIDFALL ships original placeholder art, all dedicated to the public domain under Creative Commons CC0-1.0.",
-        "It was generated by `tools/assets/build_placeholders.py` and is not derived from any third-party work.",
-        "",
-        "| File | Role | Source | License | Holder |",
-        "|---|---|---|---|---|",
-    ]
+    # The art table + evidence lives ONLY in this section; the rest of the doc
+    # (runtime notices, test framework, etc.) is left untouched so the pack
+    # keeps its runtime-credits lineage.
+    art_rows = []
     for a in manifest["assets"]:
         holder = a["copyright"].split(";")[0].strip()
-        lines.append(f"| `{a['out']}` | {a.get('role', '')} | {a['source']} | {a['license']} | {holder} |")
-    lines.append("")
-    lines.append("Licence evidence: `docs/licenses/placeholder-art-CC0.txt`")
-    lines.append("(CC0-1.0 - see `tools/assets/manifest.json`).")
-    lines.append("")
-    with open(TP, "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines))
+        art_rows.append(f"| `{a['out']}` | {a.get('role', '')} | {a['source']} | {a['license']} | {holder} |")
+    art_block = (
+        "| File | Role | Source | License | Holder |\n"
+        "|---|---|---|---|---|\n"
+        + "\n".join(art_rows) + "\n\n"
+        "Licence evidence: `docs/licenses/placeholder-art-CC0.txt`\n"
+        "(CC0-1.0 - see `tools/assets/manifest.json`).\n"
+    )
+    if os.path.exists(TP):
+        existing = open(TP, "r", encoding="utf-8").read()
+        lines = existing.splitlines()
+        i = 0
+        start = None
+        for idx, ln in enumerate(lines):
+            if ln.strip() == "| File | Role | Source | License | Holder |":
+                start = idx
+                break
+        end = None
+        if start is not None:
+            end = None
+            for idx in range(start, len(lines)):
+                if lines[idx].startswith("Licence evidence:"):
+                    # the evidence line plus the following "(CC0-1.0" line
+                    end = idx + 1
+                    if end < len(lines) and lines[end].lstrip().startswith("(CC0-1.0"):
+                        end += 1
+                    break
+        if start is not None and end is not None and end > start:
+            new_doc = "\n".join(lines[:start]) + "\n" + art_block + "\n" + "\n".join(lines[end:])
+            with open(TP, "w", encoding="utf-8") as fh:
+                fh.write(new_doc)
+            print("THIRD_PARTY.md: art table refreshed, runtime/test sections preserved")
+        else:
+            # no art table found - write the whole doc (original behavior)
+            lines = [
+                "# Third-Party Notices", "",
+                "GRIDFALL ships original placeholder art, all dedicated to the public domain under Creative Commons CC0-1.0.",
+                "It was generated by `tools/assets/build_placeholders.py` and is not derived from any third-party work.",
+                "",
+                art_block,
+            ]
+            with open(TP, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(lines))
+    else:
+        lines = [
+            "# Third-Party Notices", "",
+            "GRIDFALL ships original placeholder art, all dedicated to the public domain under Creative Commons CC0-1.0.",
+            "It was generated by `tools/assets/build_placeholders.py` and is not derived from any third-party work.",
+            "",
+            art_block,
+        ]
+        with open(TP, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines))
 
     print("wrote placeholder art + lock + manifest + THIRD_PARTY.md")
     for rel, ent in lock_outputs.items():
