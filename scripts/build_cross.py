@@ -692,6 +692,13 @@ def cmd_build(names: List[str], run_selftest: bool, keep_going: bool) -> int:
                 results.append(entry)
                 built -= 1
                 continue
+            # the 3D game is a generated artifact: pack it into the dist (native targets),
+            # same contract as build.bat dist - honest fail-soft, never faked
+            if is_native(t) and not is_lib:
+                studio, studio_detail = pack_studio_for_dist(t, outdir, out)
+                entry["studio"] = "packed" if studio == "packed" else f"not packed: {studio_detail}"
+                if studio != "packed":
+                    print(f"[note ] {t.name}: 3D studio not packed ({studio_detail})")
         if run_selftest and is_native(t) and not is_lib:
             proc = subprocess.run([out, "--selftest"], cwd=ROOT, capture_output=True, text=True)
             entry["selftest"] = "pass" if proc.returncode == 0 else "fail"
@@ -699,6 +706,10 @@ def cmd_build(names: List[str], run_selftest: bool, keep_going: bool) -> int:
             print(f"[run  ] {t.name}: {'; '.join(tail) or 'no output'}")
         print(f"[ ok  ] {t.name:<24} -> {os.path.relpath(out, ROOT)} "
               f"({entry['bytes']} bytes)")
+        if entry.get("studio") == "packed":
+            file_size = os.path.getsize(os.path.join(outdir, "viewer", "grided_studio.html"))
+            print(f"    [studio] {os.path.relpath(os.path.join(outdir, 'viewer', 'grided_studio.html'), ROOT)} "
+                  f"({file_size // 1024} KiB)")
         results.append(entry)
 
     manifest = {
@@ -721,6 +732,50 @@ def cmd_build(names: List[str], run_selftest: bool, keep_going: bool) -> int:
         json.dump(manifest, fh, indent=2)
     print(f"\n{built} target(s) built. manifest: dist/manifest.json")
     return 0 if built or not results else 1
+
+
+def pack_studio_for_dist(t: Target, outdir: str, exe: str):
+    """Pack the 3D game (viewer/grided_studio.html) into the dist. Same inputs as
+    build.bat play/dist: the studio template + a boot trace + art + wasm. Never
+    fabricates - anything missing is reported as not packed. The trace comes
+    from the staged exe's own --demo run on native targets (proof the staged
+    content boots), else the repo's build/trace_rainline.json, else nothing.
+    Returns (status, detail): status is "packed" or "not packed"."""
+    studio_src = os.path.join(ROOT, "viewer", "studio", "index.html")
+    if not os.path.isfile(studio_src):
+        return "not packed", "viewer/studio/index.html missing"
+    wasm = os.path.join(ROOT, "viewer", "sim", "gridfall_sim.wasm")
+    wsim = os.path.join(ROOT, "viewer", "sim", "gridfall_sim.json")
+    lock = os.path.join(ROOT, "content", "art", "art.lock.json")
+    if not (os.path.isfile(wasm) and os.path.isfile(wsim) and os.path.isfile(lock)):
+        return "not packed", "art/wasm not built (run tools/assets/build_placeholders.py + scripts/build_wasm.sh)"
+    out = os.path.join(outdir, "viewer", "grided_studio.html")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    trace = None
+    staged_trace = os.path.join(outdir, "build", "trace_rainline.json")
+    if is_native(t) and os.path.isfile(exe):
+        try:
+            subprocess.run([exe, "--demo"], cwd=outdir, capture_output=True, text=True, timeout=180)
+        except Exception:
+            pass
+        if os.path.isfile(staged_trace):
+            trace = staged_trace
+    if not trace:
+        repo_trace = os.path.join(ROOT, "build", "trace_rainline.json")
+        if os.path.isfile(repo_trace):
+            trace = repo_trace
+    if not trace:
+        return "not packed", "no boot trace (the demo could not run)"
+    proc = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "pack_viewer.py"),
+                           "--trace", trace, "--template", studio_src,
+                           "--brain", os.path.join(ROOT, "content", "data", "ai_concepts.weights"),
+                           "--out", out],
+                          cwd=ROOT, capture_output=True, text=True)
+    if proc.returncode != 0 or not os.path.isfile(out):
+        detail = (proc.stderr or proc.stdout or "pack failed").strip()
+        detail = detail.splitlines()[-1] if detail else "pack failed"
+        return "not packed", detail
+    return "packed", ""
 
 
 def stage_content(outdir: str) -> bool:
