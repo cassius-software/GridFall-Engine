@@ -684,7 +684,14 @@ def cmd_build(names: List[str], run_selftest: bool, keep_going: bool) -> int:
                  "toolchain": tc.describe(), "triple": t.triple, "library": is_lib}
         # the runtime reads content/ relative to the cwd, so stage it beside the exe
         if not is_lib and t.os_name in ("windows", "linux", "macos", "android"):
-            stage_content(outdir)
+            if not stage_content(outdir):
+                print(f"[fail] {t.name}: staged content is missing the mission bytecode - dist is not bootable")
+                entry["status"] = "failed"
+                entry["reason"] = "content missing: content/missions/bin/m1_rainline_infiltration.gmb"
+                entry["selftest"] = "not run (content broken)"
+                results.append(entry)
+                built -= 1
+                continue
         if run_selftest and is_native(t) and not is_lib:
             proc = subprocess.run([out, "--selftest"], cwd=ROOT, capture_output=True, text=True)
             entry["selftest"] = "pass" if proc.returncode == 0 else "fail"
@@ -716,12 +723,16 @@ def cmd_build(names: List[str], run_selftest: bool, keep_going: bool) -> int:
     return 0 if built or not results else 1
 
 
-def stage_content(outdir: str) -> None:
+def stage_content(outdir: str) -> bool:
+    """Copy content/ beside the exe. Returns True when the staged tree can boot
+    (i.e. it carries the mission bytecode); False otherwise - a dist without the
+    mission ships a demo that boots to zero agents, so it must not count as built."""
     src = os.path.join(ROOT, "content")
     dst = os.path.join(outdir, "content")
     if not os.path.isdir(src) or os.path.isdir(dst):
-        return
+        return os.path.isfile(os.path.join(dst, "missions", "bin", "m1_rainline_infiltration.gmb"))
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("*.o", "obj"))
+    return os.path.isfile(os.path.join(dst, "missions", "bin", "m1_rainline_infiltration.gmb"))
 
 
 def main(argv: Optional[List[str]] = None) -> int:
