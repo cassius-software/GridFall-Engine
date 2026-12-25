@@ -225,9 +225,9 @@ def pack_art():
 
 
 def pack_notices():
-    """Third-party notices for what the studio page redistributes: the MIT notice
-    of the Rocketbox avatars, the CC0 statements of the lantern and the HDRI, and
-    the licences of the toolchain runtime linked into the embedded wasm. MIT and
+    """Third-party notices for what the studio page redistributes: the CC0
+    public-domain statement for the original placeholder art, and the licences of
+    the toolchain runtime linked into the embedded wasm. MIT and
     BSD-2 require the notice in every copy, so it travels inside the page as a
     text/plain block the studio's "notices" panel shows. CC-BY assets get an
     attribution section; any other licence stops the pack."""

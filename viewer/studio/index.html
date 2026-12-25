@@ -1680,7 +1680,7 @@ function kiraSeenFromOutside(eye, sample) {
   const p = sample.p;
   return Math.hypot(eye[0] - p[0], eye[1] - (p[1] + KIRA_EYE), eye[2] - p[2]) >= KIRA_MIN_CAM_DIST;
 }
-// Street lights: the Khronos lantern (pole at the model origin, arm towards +X,
+// Street lights: the original CC0 lantern (pole at the model origin, arm towards +X,
 // lamp hung 9.58 model units out and 18.0 up). Authored dressing, not sim state.
 const LANTERN_MODEL_H = 25.85, LANTERN_H = 3.7;
 const LANTERNS = [
@@ -1709,7 +1709,7 @@ function initPhoto() {
   const art = (typeof window !== "undefined" && window.__GRIDFALL_ART__) || null;
   if (art && art.files) {
     try {
-      const env = art.files["env/potsdamer_platz_1k.hdr"];
+      const env = art.files["env/rainline_night_1k.hdr"];
       if (env) R.setEnvironment(env);
       for (const [name, key] of [["kira", "characters/kira.glb"], ["grid_police", "characters/grid_police.glb"],
                                  ["grid_atu", "characters/grid_atu.glb"], ["lantern", "props/lantern.glb"]]) {

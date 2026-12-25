@@ -243,78 +243,79 @@
           {
             "file": "characters/grid_atu.glb",
             "asset": "grid_atu",
-            "license": "MIT",
-            "copyright": "Copyright (c) 2020 Microsoft",
-            "source": "Microsoft Rocketbox Avatar Library - Professions/Military_Male_01",
-            "sha256": "355a8d087ac8e4800ead122a362e9be1ab0fa2c481c5d534dd6e800ec868750c"
+            "license": "CC0-1.0",
+            "copyright": "JCS Technologies",
+            "source": "original placeholder art created for this project (no external source)",
+            "sha256": "08f32d3a2c83ebd6d7e2e7b013b3a69fee1d02aebca5de38bb796c69612cc5bb"
           },
           {
             "file": "characters/grid_police.glb",
             "asset": "grid_police",
-            "license": "MIT",
-            "copyright": "Copyright (c) 2020 Microsoft",
-            "source": "Microsoft Rocketbox Avatar Library - Professions/Police_Male_01",
-            "sha256": "0701f414de0dfd366ffcc48887733f06a3187d50a03dc37feebeb8e91a77eac6"
+            "license": "CC0-1.0",
+            "copyright": "JCS Technologies",
+            "source": "original placeholder art created for this project (no external source)",
+            "sha256": "808745e407fa3864cc7dd205cc846cddfbd5a14f0b19ea5a5d58374e18588cec"
           },
           {
             "file": "characters/kira.glb",
             "asset": "kira",
-            "license": "MIT",
-            "copyright": "Copyright (c) 2020 Microsoft",
-            "source": "Microsoft Rocketbox Avatar Library - Professions/Military_Female_01",
-            "sha256": "b9ffdfdb17963f9efc38760c9541fcba8413e0ad96f8364e441ea8a7a920987e"
+            "license": "CC0-1.0",
+            "copyright": "JCS Technologies",
+            "source": "original placeholder art created for this project (no external source)",
+            "sha256": "c0133ba9850ae1b1f2752dc6c884e8c0877d1b173be992717652548a93cfd7fd"
           },
           {
-            "file": "env/potsdamer_platz_1k.hdr",
-            "asset": "hdri_potsdamer_platz",
+            "file": "env/rainline_night_1k.hdr",
+            "asset": "hdri_rainline_night",
             "license": "CC0-1.0",
-            "copyright": "Greg Zaal / Poly Haven; dedicated to the public domain",
-            "source": "Poly Haven - Potsdamer Platz HDRI by Greg Zaal (1k), via the pmndrs/drei-assets mirror",
-            "sha256": "7afe4c2f9700ee78c7477c53fa355463d7dda1fdede401432d6b5f9ff0a95696"
+            "copyright": "JCS Technologies",
+            "source": "original placeholder art created for this project (no external source)",
+            "sha256": "1b98ac5371c3c2b3fdb645e7aef21383dff39e0ba913839f5a12c557e329bc61"
           },
           {
             "file": "props/lantern.glb",
             "asset": "lantern",
             "license": "CC0-1.0",
-            "copyright": "Microsoft (sbtron), 2017; dedicated to the public domain",
-            "source": "Khronos glTF-Sample-Assets - Lantern (Microsoft)",
-            "sha256": "b69b12133bed57a274148abe50fc73ee71aa2d89c63b4cca825889bac5e11ca6"
+            "copyright": "JCS Technologies",
+            "source": "original placeholder art created for this project (no external source)",
+            "sha256": "8ff200190811432720621b5a40866eba99610e1e52552991ff205c9d9bde2e85"
           }
         ],
         "env": {
           "w": 1024,
           "h": 512,
           "sh": [
-            0.5606452226638794,
-            0.5496276617050171,
-            0.6386885643005371,
-            0.577056348323822,
-            0.6212582588195801,
-            0.7463687062263489,
-            0.05017567053437233,
-            0.04680214449763298,
-            0.061977170407772064,
-            -0.1457659900188446,
-            -0.15065936744213104,
-            -0.17082202434539795,
-            -0.1543501913547516,
-            -0.1489970088005066,
-            -0.1684798151254654,
-            0.044471804052591324,
-            0.05617504566907883,
-            0.0731026902794838,
-            -0.04181959852576256,
-            -0.04175884276628494,
-            -0.05046764388680458,
-            0.026214508339762688,
-            0.029576994478702545,
-            0.02740488015115261,
-            -0.10457555204629898,
-            -0.10435958951711655,
-            -0.12700502574443817
+            0.781894326210022,
+            0.5670232176780701,
+            0.35765203833580017,
+            0.0011988653568550944,
+            0.0064267562702298164,
+            0.019997617229819298,
+            0.024628574028611183,
+            0.01721438206732273,
+            0.00898842141032219,
+            -0.1100965216755867,
+            -0.07780290395021439,
+            -0.04126705974340439,
+            0.014807130210101604,
+            0.010083828121423721,
+            0.004871811252087355,
+            -0.00983221922069788,
+            -0.007404934614896774,
+            -0.00468872906640172,
+            0.10979924350976944,
+            0.07766299694776535,
+            0.043584126979112625,
+            0.018267249688506126,
+            0.012438233010470867,
+            0.00561634823679924,
+            0.35232651233673096,
+            0.24949966371059418,
+            0.13994306325912476
           ],
           "levels": 6
-        }
+        },
+        "art_note": "Credits re-pinned 2026-12-25 to the original CC0-1.0 placeholder art (was third-party: Microsoft Rocketbox / Khronos / Poly Haven). Photo stats, SH coefficients and pixel metrics in this file are from the pre-art-regen capture and are NOT re-measured here (offline capture)."
       },
       "warmMs": 30900.899999999907,
       "frameMs": 659.2000000001863,
@@ -420,7 +421,7 @@
       },
       "animOut": {
         "frac": 0,
-        "mean": 0.000019262807877419848,
+        "mean": 1.9262807877419848e-05,
         "n": 867526
       },
       "phases": {

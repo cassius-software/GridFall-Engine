@@ -1303,7 +1303,7 @@ void main() {
   }
 
   // --------------------------------------------------------- skeletons ----
-  // The Biped rig (Rocketbox): bone X runs along the bone, the character faces
+  // The Biped rig (original, CC0-1.0): bone X runs along the bone, the character faces
   // +Z with its left side on +X. Poses are written as character-space
   // rotations at each joint pivot and converted to the joint's local frame.
   const AX = { X: [1, 0, 0], Y: [0, 1, 0], Z: [0, 0, 1] };
