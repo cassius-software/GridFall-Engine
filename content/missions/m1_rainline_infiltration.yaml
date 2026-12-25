@@ -1,0 +1,221 @@
+# ===========================================================================
+# GridScript mission DSL - compiled by `gridc mission` to .gmb bytecode.
+# No C++ changes are required to add or edit a mission (dossier criterion S6).
+# ===========================================================================
+mission: "rainline_infiltration"
+district: "sector_07_rainline"
+cinematic_framework: "Save_the_Cat_A_Story"
+
+pacing_beat_sheet:
+  "0%_Infiltration": "cinematic_intro_cams"
+  "20%_Alert": "trigger_responder_forces"
+  "40%_Conspiracy": "identify_prosecutor_uplink"
+  "60%_Ambushes": "collapse_block_junction"
+  "80%_Heavy_Combat": "deploy_interceptor_chase"
+  "100%_Extraction": "reached_north_transit"
+
+# Mission geometry lives here, in data. The simulation queries these volumes; it
+# no longer hardcodes a single checkpoint position (STATUS.md §2).
+volumes:
+  - id: "checkpoint_04"
+    center: [-7.0, 0.0, 0.0]
+    radius_m: 2.5
+    min_y: 0.0
+    max_y: 1.2
+  - id: "arcade_deck"
+    center: [19.8, 4.2, 0.0]
+    radius_m: 2.2
+    min_y: 3.6
+    max_y: 6.0
+  - id: "north_transit"
+    center: [15.9, 4.2, 0.0]
+    radius_m: 1.8
+    min_y: 3.6
+    max_y: 6.0
+  - id: "drywall_breach"
+    center: [8.7, 0.0, -3.3]
+    radius_m: 2.0
+    min_y: 0.0
+    max_y: 2.6
+
+  # --- heat escalation markers (WS-3) --------------------------------------
+  # Volumes whose id starts with portal_ / roadblock_ / lz_ are spawn markers,
+  # not gameplay triggers: the runtime never reports Kira as "inside" them.
+  # portal_*    sector entry roads: escalation waves arrive here
+  # roadblock_* where tier-3 armored SUVs park across Kira's escape lanes
+  # lz_*        where the tier-6 gunship hovers and the kill-squad fast-ropes in
+  - id: "portal_north_road"
+    center: [0.0, 0.0, 13.5]
+    radius_m: 2.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "portal_south_road"
+    center: [0.0, 0.0, -13.5]
+    radius_m: 2.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "portal_east_yard"
+    center: [20.5, 0.0, 11.5]
+    radius_m: 2.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "portal_west_lot"
+    center: [-19.0, 0.0, 10.5]
+    radius_m: 2.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "roadblock_north"
+    center: [-3.0, 0.0, 12.0]
+    radius_m: 3.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "roadblock_south"
+    center: [-3.0, 0.0, -12.0]
+    radius_m: 3.0
+    min_y: -1.0
+    max_y: 3.0
+  - id: "lz_south_yard"
+    center: [11.0, 0.0, -11.0]
+    radius_m: 3.0
+    min_y: -1.0
+    max_y: 3.0
+
+# 5-Act Save the Cat cutscene beats (dossier 3.1 GridSequencer / 6.11).
+cutscene_beats:
+  - pct: 0
+    label: "OPENING IMAGE - infiltration drop, rain on the alley"
+    when: "objective_done >= 0"
+  - pct: 20
+    label: "CATALYST - perimeter breached, squad lead reaches for the radio"
+    when: "objective_done >= 1"
+  - pct: 40
+    label: "MIDPOINT - weak points scanned, the arcade is coming down"
+    when: "objective_done >= 2"
+  - pct: 60
+    label: "ALL IS LOST - structural collapse, heat spikes across the sector"
+    when: "objective_done >= 3"
+  - pct: 80
+    label: "BREAK INTO THREE - sprint the stairwell under searchlights"
+    when: "objective_done >= 4"
+  - pct: 100
+    label: "FINALE - extraction on the deck, Delta Squad inbound"
+    when: "mission_complete >= 1"
+
+objectives:
+  - id: "penetrate_perim"
+    type: "reach_volume"
+    volume: "checkpoint_04"
+    radius_m: 2.5
+    requires: []
+
+  - id: "disarm_alert"
+    type: "interception_lock"
+    radio_unit_target: "squad_lead"
+    time_limit_ticks: 90          # 1.50 s @ 60 Hz
+    requires: ["penetrate_perim"]
+
+  - id: "scan_weak_points"
+    type: "scan_targets"
+    targets: ["column_a", "column_b", "column_c", "column_d"]
+    requires: ["penetrate_perim"]
+
+  - id: "collapse_arcade"
+    type: "destroy_structure"
+    target: "arcade_support_graph"
+    min_members: 2
+    requires: ["scan_weak_points"]
+
+  - id: "extraction_point"
+    type: "reach_volume"
+    volume: "north_transit"
+    radius_m: 3.0
+    requires: ["collapse_arcade"]
+
+branch:
+  - when: "radio_interrupted >= 1"
+    goto: "extraction_point"
+    label: "silent_extraction"
+  - when: "heat_tier >= 4"
+    goto: "extraction_point"
+    label: "hot_extraction"
+
+rewards:
+  intel: 250
+
+# ---------------------------------------------------------------------------
+# WS-5: the mission world is data too (GMB v3). Box order is load order: it is
+# part of the deterministic state (box ids, structural member ids), so append
+# new boxes at the end rather than inserting.
+# ---------------------------------------------------------------------------
+world:
+  bounds: [-24.0, 24.0, -16.0, 16.0]     # navmesh extent x0 x1 z0 z1
+  nav_height_m: 6.0
+  player_spawn: [-21.5, 0.0, 0.0]
+  graphs: [arcade_support_graph, drywall_shortcut, perimeter_brick]
+  boxes:
+    - {id: ground,          min: [-24.0, -1.0, -16.0], max: [24.0, 0.0, 16.0],  material: bedrock,  flags: [solid]}
+    - {id: perimeter_w,     min: [-24.0, 0.0, -16.0],  max: [-23.4, 4.0, 16.0], material: concrete, flags: [solid]}
+    - {id: perimeter_e,     min: [23.4, 0.0, -16.0],   max: [24.0, 4.0, 16.0],  material: concrete, flags: [solid]}
+    - {id: perimeter_n,     min: [-24.0, 0.0, 15.4],   max: [24.0, 4.0, 16.0],  material: concrete, flags: [solid]}
+    - {id: perimeter_s,     min: [-24.0, 0.0, -16.0],  max: [24.0, 4.0, -15.4], material: concrete, flags: [solid]}
+    - {id: alley_wall_s,    min: [-23.4, 0.0, -3.4],   max: [-6.0, 4.0, -2.9],  material: concrete, flags: [solid]}
+    - {id: alley_wall_n,    min: [-23.4, 0.0, 2.9],    max: [-6.0, 4.0, 3.4],   material: concrete, flags: [solid]}
+    - {id: neon_a,          min: [-19.0, 3.2, -2.9],   max: [-18.4, 3.7, -2.4], material: glass,    flags: [light]}
+    - {id: neon_b,          min: [-9.0, 3.2, 2.4],     max: [-8.4, 3.7, 2.9],   material: glass,    flags: [light]}
+    - {id: neon_c,          min: [2.0, 3.2, 3.4],      max: [2.6, 3.7, 3.9],    material: glass,    flags: [light]}
+    # arcade: four load-bearing columns under one slab (the collapse set-piece)
+    - {id: column_a, min: [1.6, 0.0, -3.4], max: [2.4, 3.6, -2.6], material: concrete,
+       flags: [solid, destructible, structural, sound_portal], portal_member: 0,
+       member: {hp: 900, graph: arcade_support_graph, supported_by: [column_c]}}
+    - {id: column_b, min: [1.6, 0.0, 2.6],  max: [2.4, 3.6, 3.4],  material: concrete,
+       flags: [solid, destructible, structural, sound_portal], portal_member: 1,
+       member: {hp: 900, graph: arcade_support_graph, supported_by: [column_d]}}
+    - {id: column_c, min: [5.6, 0.0, -3.4], max: [6.4, 3.6, -2.6], material: concrete,
+       flags: [solid, destructible, structural, sound_portal], portal_member: 2,
+       member: {hp: 900, graph: arcade_support_graph}}
+    - {id: column_d, min: [5.6, 0.0, 2.6],  max: [6.4, 3.6, 3.4],  material: concrete,
+       flags: [solid, destructible, structural, sound_portal], portal_member: 3,
+       member: {hp: 900, graph: arcade_support_graph}}
+    - {id: arcade_slab,     min: [1.0, 3.6, -4.0],     max: [7.0, 4.2, 4.0],    material: concrete, flags: [solid]}
+    # drywall shortcut (destructible, opens a nav route)
+    - {id: drywall_shortcut, min: [8.5, 0.0, -6.0], max: [8.9, 2.6, -0.6], material: drywall,
+       flags: [solid, destructible], member: {hp: 120, graph: drywall_shortcut}}
+    # perimeter brick for the 12 ga breach / tank demolition
+    - {id: perimeter_brick, min: [-6.0, 0.0, -9.0], max: [-5.6, 3.2, 9.0], material: concrete,
+       flags: [solid, destructible, structural, sound_portal], member: {hp: 1400, graph: perimeter_brick}}
+    # stairwell to the 4.2 m transit deck
+    - {id: stairwell, stairs: {x0: 9.0, step_m: 0.6, rise_m: 0.42, count: 10, z_min: -2.0, z_max: 2.0,
+                               material: concrete, flags: [solid]}}
+    - {id: transit_deck,    min: [15.0, 0.0, -6.0],    max: [22.0, 4.2, 6.0],   material: concrete, flags: [solid, cover]}
+    - {id: deck_rail,       min: [15.0, 4.2, -6.0],    max: [22.0, 5.1, -5.7],  material: steel,    flags: [solid]}
+    - {id: alley_crate,     min: [-14.0, 0.0, -1.4],   max: [-12.8, 1.1, -0.2], material: drywall,  flags: [solid, cover]}
+    # Rainline relay annex: the north lot is walled off from the arcade side;
+    # Winters File 01 carries the service door code (entry point 1)
+    - {id: annex_wall,      min: [-6.0, 0.0, 10.5],    max: [-5.6, 4.0, 15.4],  material: concrete, flags: [solid]}
+    - {id: entry_1,         min: [-6.0, 0.0, 9.0],     max: [-5.6, 2.6, 10.5],  material: steel,    flags: [solid]}
+  agents:
+    - {id: alley_guard_a, pos: [-16.0, 0.0],  role: guard,          squad: 1, patrol: [[-19.0, -1.5], [-9.0, 1.5]]}
+    - {id: alley_radio,   pos: [-10.0, 1.0],  role: radio_operator, squad: 1, patrol: [[-8.0, 2.0], [-18.0, -2.0]]}
+    - {id: alley_guard_b, pos: [-13.0, -1.5], role: guard,          squad: 1, patrol: [[-16.5, 1.8], [-9.0, -2.0]]}
+    - {id: arcade_guard_a, pos: [1.0, 0.0],   role: guard,          squad: 2, patrol: [[0.5, -2.2], [6.5, 2.2]]}
+    - {id: squad_lead,    pos: [5.0, 1.6],    role: radio_operator, squad: 2, patrol: [[6.5, -1.8], [1.0, 2.0]]}
+    - {id: arcade_guard_b, pos: [3.5, -2.2],  role: guard,          squad: 2, patrol: [[1.5, 2.4], [6.0, -2.0]]}
+    - {id: deck_heavy,    pos: [18.0, 0.0],   role: heavy,          squad: 3, patrol: [[16.5, -4.0], [20.5, 4.0]],
+       plates: [head, torso], hp: 260}
+  # interceptor parked off the walking lane, APC by the arcade, tank on the
+  # east apron, Apache holding a hover over the deck
+  vehicles:
+    - {type: interceptor, pos: [-13.5, 0.0, 4.0], yaw: 1.5708}
+    - {type: apc,         pos: [10.0, 0.0, 9.0],  yaw: -1.5708}
+    - {type: tank,        pos: [0.0, 0.0, 8.0],   yaw: 0.0}
+    - {type: apache,      pos: [19.0, 6.0, 9.0],  yaw: 3.1416}
+
+# Winters Files placed in this mission (content/data/winters_files.cfg). File 02
+# is the insertion cache by the spawn: the 12 ga it unlocks is the right-hand
+# weapon of the gated campaign kit, so Kira picks it up in the first second.
+intel:
+  - {file: 2, pos: [-20.8, 0.0, 0.0]}     # EAST ISLAND MANIFEST 7-C   -> breacher_12ga
+  - {file: 1, pos: [-17.0, 0.0, 0.0]}     # CABINET MEMO 14            -> entry_1 (relay annex door)
+  - {file: 3, pos: [4.0, 0.0, -3.0]}      # SUBJECT K.R.H. INTAKE      -> Venom overcharge capacity
+
+loadout: {gated: true, left: suppressed_9mm, right: breacher_12ga}
